@@ -17,6 +17,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
+  const STATIC_DEST = ['script', 'style', 'font', 'image', 'worker', 'manifest'];
+  if (url.origin !== location.origin && !STATIC_DEST.includes(e.request.destination)) return;
   if (url.origin === location.origin) {
     // 同源：网络优先，失败回退缓存
     e.respondWith(
