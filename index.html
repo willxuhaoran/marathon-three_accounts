@@ -9,7 +9,11 @@
   <title>三本账 · 后半程不撞墙</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="exceljs.min.js"></script>
+  <script src="exceljs.min.js" onerror="if (location.protocol === 'file:') {
+    const fallback = document.createElement('script');
+    fallback.src = 'deploy/exceljs.min.js';
+    document.head.appendChild(fallback);
+  }"></script>
   <script src="fitsdk.browser.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
@@ -1465,10 +1469,23 @@
       .dc-grid { grid-template-columns: repeat(2, 1fr); }
     }
     /* ===== 周报模块 ===== */
-    .wk-table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 620px; }
-    .wk-table th { text-align: left; color: var(--text-secondary); font-weight: 600; padding: 8px; border-bottom: 1px solid var(--surface-lighter); white-space: nowrap; }
-    .wk-table td { padding: 8px; border-bottom: 1px solid rgba(51,65,85,.5); vertical-align: top; line-height: 1.6; }
-    .wk-table .wk-plan, .wk-table .wk-note { color: var(--text-secondary); }
+    .wk-cards { display: flex; flex-direction: column; gap: 10px; }
+    .wk-card { background: var(--surface-light); border-radius: 12px; padding: 12px; }
+    .wk-card-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+    .wk-block { padding: 8px 10px; border-radius: 8px; background: var(--surface); margin-top: 6px; cursor: pointer; }
+    .wk-block-label { font-size: 11.5px; color: var(--text-secondary); margin-bottom: 4px; }
+    .wk-block-body { font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .wk-mark { font-size: 10px; color: var(--secondary); }
+    .wk-settings { display: grid; grid-template-columns: 1fr 1fr minmax(155px, 1.5fr); gap: 10px; }
+    .wk-settings .form-group, .wk-settings input { min-width: 0; }
+    #weeklySeasonStart { color-scheme: dark; }
+    #weeklyStatus { margin-top: 8px; text-align: center; font-size: 12.5px; color: var(--text-secondary); line-height: 1.65; text-wrap: balance; }
+    #tab-weekly { overflow-wrap: anywhere; }
+    @media (max-width: 520px) {
+      .wk-settings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .wk-settings .form-group:last-child { grid-column: 1 / -1; }
+      #weeklyRange { order: -1; width: 100%; }
+    }
     /* 计划卡详情多行展示 + 日期输入暗色 */
     .plan-details { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.55; }
     #recordDate { color-scheme: dark; }
@@ -1510,7 +1527,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.28.0</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.29.0</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -2214,52 +2231,64 @@
         <div class="card" style="padding:18px;margin-bottom:16px">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
             <button class="dc-btn" style="background:var(--surface-light);color:var(--text)" onclick="renderWeekly(weeklyOffset-1)">‹ 上一周</button>
-            <div style="text-align:center">
-              <div style="font-weight:700;font-size:16px" id="weeklyRange"></div>
-              <div style="color:var(--text-secondary);font-size:12.5px;margin-top:2px">本周跑量 <b style="color:var(--primary)" id="weeklyKm">0</b> km ｜ 力量 <span id="weeklyStrength">—</span> ｜ 平均疲劳 <span id="weeklyFatigueAvg">—</span></div>
-            </div>
+            <div style="font-weight:700;font-size:16px;text-align:center" id="weeklyRange"></div>
             <button class="dc-btn" style="background:var(--surface-light);color:var(--text)" onclick="renderWeekly(weeklyOffset+1)">下一周 ›</button>
           </div>
-        </div>
-
-        <div class="card" style="padding:18px;margin-bottom:16px;overflow-x:auto">
-          <h3 class="section-title">计划 vs 实际（自动生成）</h3>
-          <div id="weeklyHint" style="display:none;margin-bottom:10px;padding:10px 12px;background:rgba(255,107,53,.12);border:1px solid rgba(255,107,53,.45);border-radius:10px;font-size:12.5px"></div>
-          <table class="wk-table">
-            <thead><tr><th>日期</th><th>计划内容</th><th>实际完成</th><th>额外</th><th>训练感受</th></tr></thead>
-            <tbody id="weeklyTbody"></tbody>
-          </table>
-          <div style="margin-top:10px;font-size:12.5px;color:var(--text-secondary)" id="weeklyInjuries"></div>
-          <div style="margin-top:6px;font-size:11.5px;color:var(--surface-lighter)">计划列按周对应已导入的课表，互不覆盖</div>
+          <div id="weeklyStatus"></div>
         </div>
 
         <div class="card" style="padding:18px;margin-bottom:16px">
-          <h3 class="section-title">周级自评（教练模板）</h3>
+          <h3 class="section-title">每日训练</h3>
+          <div id="weeklyHint" style="display:none;margin-bottom:10px;padding:10px 12px;background:rgba(255,107,53,.12);border:1px solid rgba(255,107,53,.45);border-radius:10px;font-size:12.5px"></div>
+          <div id="weeklyCards" class="wk-cards"></div>
+          <div style="margin-top:10px;font-size:12.5px;color:var(--text-secondary)" id="weeklyInjuries"></div>
+          <div style="margin-top:6px;font-size:11.5px;color:var(--surface-lighter)">点按卡片中的内容即可修改，仅影响本周周报。</div>
+        </div>
+
+        <div class="card" style="padding:18px;margin-bottom:16px">
+          <h3 class="section-title">周级自评（太浪版）</h3>
+          <div class="wk-settings">
+            <div class="form-group">
+              <label class="form-label" for="weeklyCamp">训练营</label>
+              <input class="form-input" id="weeklyCamp" type="text" onchange="saveWeeklySettings()">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="weeklyGroup">组别</label>
+              <input class="form-input" id="weeklyGroup" type="text" onchange="saveWeeklySettings()">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="weeklySeasonStart">赛季首周周一</label>
+              <input class="form-input" id="weeklySeasonStart" type="date" onchange="saveWeeklySettings()">
+            </div>
+          </div>
           <div class="form-group full">
-            <label class="form-label">周报标题（可改）</label>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+              <label class="form-label" for="weeklyTitle">周报标题（可改）</label>
+              <button class="dc-btn" style="background:var(--surface-light);color:var(--text)" onclick="resetWeeklyTitle()">↺ 自动标题</button>
+            </div>
             <input type="text" class="form-input" id="weeklyTitle" placeholder="周训练情况反馈（日期范围）">
           </div>
           <div class="form-group">
             <label class="form-label">疲劳程度 (1-5)</label>
             <div class="range-container">
-              <input type="range" class="range-slider" id="weeklyFatigue" min="1" max="5" step="0.5" value="3" oninput="document.getElementById('weeklyFatigueValue').textContent=this.value">
+              <input type="range" class="range-slider" id="weeklyFatigue" min="1" max="5" step="0.5" value="3" oninput="document.getElementById('weeklyFatigueValue').textContent=this.value;updateWeeklyStatus()">
               <div class="range-value" id="weeklyFatigueValue">3</div>
             </div>
           </div>
           <div class="form-group">
             <label class="form-label">伤病指数 (0-5 · 0=本周无伤病)</label>
             <div class="range-container">
-              <input type="range" class="range-slider" id="weeklyInjuryIdx" min="0" max="5" step="0.5" value="0" oninput="document.getElementById('weeklyInjuryIdxValue').textContent=this.value">
+              <input type="range" class="range-slider" id="weeklyInjuryIdx" min="0" max="5" step="0.5" value="0" oninput="document.getElementById('weeklyInjuryIdxValue').textContent=this.value;updateWeeklyStatus()">
               <div class="range-value" id="weeklyInjuryIdxValue">0</div>
             </div>
           </div>
           <div class="form-group full">
-            <label class="form-label">伤病与疲劳管理</label>
-            <textarea class="form-input" id="weeklyManagement" placeholder="旧伤状态、疲劳评估、睡眠营养、生病迹象..."></textarea>
+            <label class="form-label">伤病与恢复情况</label>
+            <textarea class="form-input" id="weeklyManagement" placeholder="理疗/泡沫轴/右膝点痛/耻骨酸胀等，第一人称（没素材就留空）"></textarea>
           </div>
           <div class="form-group full">
-            <label class="form-label">本周总结与下周展望</label>
-            <textarea class="form-input" id="weeklySummary" placeholder="课表执行评价、问题点、生活因素、下周重点..."></textarea>
+            <label class="form-label">本周总结</label>
+            <textarea class="form-input" id="weeklySummary" placeholder="第一人称：本周体会、遗憾与处理、下周打算（没素材就留空）"></textarea>
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
             <button class="dc-btn" onclick="saveWeeklyReport()">保存周报</button>
@@ -2549,7 +2578,8 @@
       body: 'marathon_body_records',
       goals: 'marathon_goals',
       plan: 'marathon_week_plan',
-      checkins: 'marathon_checkins'
+      checkins: 'marathon_checkins',
+      weeklySettings: 'marathon_weekly_settings'
     };
 
     // 数值安全：任何来源的数字都强制转 number（防字符串拼接出乱码）
@@ -4867,10 +4897,10 @@
       const keys = ['marathon_training_records', 'marathon_injury_records', 'marathon_recovery_records',
         'marathon_mental_records', 'marathon_diet_records', 'marathon_body_records', 'marathon_goals',
         'marathon_week_plan', 'marathon_plan_history', 'marathon_decoupling_records', 'marathon_weekly_reports', 'marathon_plan_done', 'marathon_day_notes', 'marathon_week_overrides',
-        'marathon_checkins'];
+        'marathon_checkins', 'marathon_weekly_settings'];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.28.0', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.29.0', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -6108,6 +6138,166 @@
     /* ================= 周报模块 ================= */
     let weeklyOffset = 0;
 
+    function weeklySettings() {
+      let s = null;
+      try { s = JSON.parse(localStorage.getItem(STORAGE_KEYS.weeklySettings) || '{}'); } catch (e) { s = {}; }
+      if (!s || typeof s !== 'object' || Array.isArray(s)) s = {};
+      const pick = (k, d) => (typeof s[k] === 'string' ? s[k] : d);
+      return { camp: pick('camp', 'HO26'), group: pick('group', 'D组'), seasonStart: pick('seasonStart', '2026-08-24') };
+    }
+
+    function weeklyTitleAuto(dates) {
+      const s = weeklySettings();
+      const fmtFull = d => { const [y, m, dd] = d.split('-').map(Number); return `${y}年${m}月${dd}日`; };
+      const fmtShort = d => { const [, m, dd] = d.split('-').map(Number); return `${m}月${dd}日`; };
+      let weekNo = null;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s.seasonStart)) {
+        const diff = Math.round((Date.parse(dates[0]) - Date.parse(s.seasonStart)) / 604800000);
+        if (diff >= 0) weekNo = diff + 1;
+      }
+      const head = (s.camp && weekNo) ? `${s.camp} Week${weekNo} ` : '';
+      const tail = s.group ? `｜${s.group}` : '';
+      return `${head}周训练情况反馈 (${fmtFull(dates[0])} - ${fmtShort(dates[6])})${tail}`;
+    }
+
+    function weeklyStatus(dates, fatigue, injury) {
+      const trainings = loadFromStorage('training').filter(t => dates.includes(t.date));
+      const active = countActiveDays(trainings);
+      const totalKm = sumRunKm(trainings);
+      const f = (fatigue == null || fatigue === '') ? '—' : fatigue;
+      const j = (injury == null || injury === '') ? '—' : injury;
+      return `📊 课表执行 ${active}/7 天｜跑量 ${totalKm.toFixed(1)} km｜⚠️ 疲劳指数${f}/5 伤病指数${j}/5`;
+    }
+
+    function weeklyTypeLabel(planRaw, recs) {
+      const map = { 'E跑': '恢复', '间歇跑': '速度', '节奏跑': '速度', '长跑': '耐力', '力量训练': '力量', '交叉训练': '交叉', '休息日': '休息' };
+      const src = planRaw ? guessPlanTypes(planRaw) : (recs || []).map(t => t.type);
+      const set = new Set((src || []).map(t => map[t]).filter(Boolean));
+      if (planRaw && /交叉/.test(planRaw)) set.add('交叉');
+      let runWord = '';
+      if (planRaw) {
+        runWord = ['恢复', '速度', '耐力'].find(w => set.has(w)) || '';
+      } else {
+        const runs = (recs || []).filter(isRunRecord).slice().sort((a, b) => runKmOf(b) - runKmOf(a));
+        runWord = runs.length ? (map[runs[0].type] || '') : '';
+        if (!runWord) runWord = ['恢复', '速度', '耐力'].find(w => set.has(w)) || '';
+      }
+      let label = '';
+      if (runWord && set.has('力量')) label = runWord + '＋力量';
+      else if (runWord) label = runWord + '训练';
+      else if (set.has('力量')) label = '力量训练';
+      else if (set.has('交叉')) label = '交叉训练';
+      else if (set.has('休息')) label = '休息';
+      if (label && planRaw && /团队/.test(planRaw)) label += '\n团队训练';
+      return label;
+    }
+
+    function weeklyActualLines(x) {
+      const recs = x.recs || [];
+      const runs = recs.filter(isRunRecord).slice().sort((a, b) => runKmOf(b) - runKmOf(a));
+      const others = recs.filter(t => !isRunRecord(t) && !((num(t.strengthDuration) > 0) || t.type === '力量训练'));
+      const fmtHMS = min => {
+        const t = Math.round((min || 0) * 60), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), ss = t % 60;
+        return h ? `${h}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${m}:${String(ss).padStart(2, '0')}`;
+      };
+      const totalWarm = runs.reduce((s, t) => s + num(t.warmupKm), 0);
+      const totalExtraRun = runs.reduce((s, t) => s + num(t.extraRunKm), 0);
+      const mainRun = runs[0] || null;
+      const multi = runs.length > 1 || totalWarm > 0.005 || totalExtraRun > 0.005;
+      const lines = [];
+      if (totalWarm > 0.005) lines.push('热身 ' + totalWarm.toFixed(2) + ' km');
+      runs.forEach((t, i) => {
+        const dist = num(t.distance);
+        const label = multi ? (i === 0 ? '主课' : '副课') : '跑步';
+        const head = [];
+        if (dist) head.push(label + ' ' + dist.toFixed(2) + ' km');
+        else head.push(label);
+        if (num(t.duration)) head.push(fmtHMS(num(t.duration)));
+        lines.push(head.join('｜'));
+        const sub = [];
+        if (dist && num(t.duration)) sub.push('均配 ' + secToPace(num(t.duration) / dist * 60) + '/km');
+        const hb = [];
+        if (num(t.hr)) hb.push('均 ' + num(t.hr));
+        if (num(t.hrMax)) hb.push('峰 ' + num(t.hrMax));
+        if (hb.length) sub.push('HR ' + hb.join('／'));
+        if (sub.length) lines.push(sub.join('｜'));
+      });
+      if (totalExtraRun > 0.005) lines.push('额外跑 ' + totalExtraRun.toFixed(2) + ' km');
+      if (multi) lines.push('合计 ' + sumRunKm(recs).toFixed(2) + ' km');
+      const sm = recs.reduce((s, t) => s + ((num(t.strengthDuration) || 0) || (t.type === '力量训练' ? num(t.duration) : 0)), 0);
+      const hrv = recs.map(t => num(t.strengthHr)).filter(Boolean);
+      const hrAvg = hrv.length ? Math.round(hrv.reduce((a, b) => a + b, 0) / hrv.length) : 0;
+      if (sm > 0 || hrAvg) lines.push('＋力量合计 ' + (sm ? fmtHMS(sm) : '—') + (hrAvg ? '｜' + hrAvg + ' bpm' : ''));
+      others.forEach(t => {
+        lines.push((t.type || '训练') + (num(t.duration) ? ' ' + fmtHMS(num(t.duration)) : '') + (num(t.distance) ? ' ' + num(t.distance).toFixed(2) + ' km' : ''));
+      });
+      return lines.join('\n') || '—';
+    }
+
+    function weeklyNotesText(recs, date) {
+      let dayNotes = {};
+      try { dayNotes = JSON.parse(localStorage.getItem('marathon_day_notes') || '{}'); } catch (e) { dayNotes = {}; }
+      if (!dayNotes || typeof dayNotes !== 'object' || Array.isArray(dayNotes)) dayNotes = {};
+      const note = dayNotes[date];
+      if (typeof note === 'string' && note.trim()) return note;
+      return (recs || []).map(t => t.userNotes).filter(v => typeof v === 'string' && v.trim()).join('\n');
+    }
+
+    function weeklyPlan(dates) {
+      let hist = {};
+      try { hist = JSON.parse(localStorage.getItem('marathon_plan_history') || '{}'); } catch (e) { hist = {}; }
+      const legacy = loadFromStorage('plan');
+      const matches = legacy && legacy.days && (legacy.weekStart === dates[0] || (!legacy.weekStart && dates[0] === getWeekDates(0)[0]));
+      return (hist && hist[dates[0]]) || (matches ? legacy : null);
+    }
+
+    function weeklyChecklist(dates) {
+      const trainings = loadFromStorage('training').filter(t => dates.includes(t.date));
+      const plan = weeklyPlan(dates);
+      const planDays = (plan && plan.days) ? plan.days : [];
+      const hasRun = d => trainings.some(t => t.date === d && isRunRecord(t));
+      let spT = 0, spD = 0, lgT = 0, lgD = 0;
+      dates.forEach((d, i) => {
+        const raw = planDays[i] || '';
+        if (!raw) return;
+        const cats = guessPlanTypes(raw);
+        if (cats.some(c => c === '间歇跑' || c === '节奏跑')) { spT++; if (hasRun(d)) spD++; }
+        if (cats.some(c => c === '长跑')) { lgT++; if (hasRun(d)) lgD++; }
+      });
+      const totalKm = sumRunKm(trainings);
+      const active = countActiveDays(trainings);
+      const strMin = trainings.reduce((s, t) => s + ((num(t.strengthDuration) || 0) || (t.type === '力量训练' ? num(t.duration) : 0)), 0);
+      const strStr = strMin >= 60 ? `${Math.floor(strMin / 60)}h${String(Math.round(strMin % 60)).padStart(2, '0')}m` : `${Math.round(strMin)}m`;
+      const month = dates[0].slice(0, 7);
+      const monthKm = sumRunKm(loadFromStorage('training').filter(t => String(t.date || '').slice(0, 7) === month));
+      return [
+        `本周跑量：${totalKm.toFixed(1)} km`,
+        `课表执行：${active}/7 天`,
+        `速度课 ${spD}/${spT}｜长距离 ${lgD}/${lgT}`,
+        `力量 约 ${strStr}`,
+        `${parseInt(month.slice(5), 10)} 月总计：${monthKm.toFixed(2)} km`,
+      ].join('\n');
+    }
+
+    function saveWeeklySettings() {
+      saveToStorage('weeklySettings', {
+        camp: document.getElementById('weeklyCamp').value.trim(),
+        group: document.getElementById('weeklyGroup').value.trim(),
+        seasonStart: document.getElementById('weeklySeasonStart').value
+      });
+      resetWeeklyTitle();
+    }
+
+    function resetWeeklyTitle() {
+      document.getElementById('weeklyTitle').value = weeklyTitleAuto(getWeekDates(weeklyOffset));
+    }
+
+    function updateWeeklyStatus(dates = getWeekDates(weeklyOffset)) {
+      const fatigue = document.getElementById('weeklyFatigue').value;
+      const injury = document.getElementById('weeklyInjuryIdx').value;
+      document.getElementById('weeklyStatus').textContent = weeklyStatus(dates, fatigue, injury);
+    }
+
     function weeklyExecution(trainings) {
       const comps = trainings.map(t => t.completion).filter(c => c && c !== '待核对');
       const okCnt = comps.filter(c => c === '按计划完成' || c === '超额完成').length;
@@ -6123,64 +6313,41 @@
       const totalKm = sumRunKm(trainings);
       const strengthMin = trainings.reduce((s, t) => s + ((t.strengthDuration || 0) || (t.type === '力量训练' ? (t.duration || 0) : 0)), 0);
       const strengthCnt = new Set(trainings.filter(t => (t.strengthDuration || 0) > 0 || t.type === '力量训练').map(t => t.date)).size;
-      const prevDates = getWeekDates(weeklyOffset - 1);
-      const prevKm = sumRunKm(loadFromStorage('training').filter(x => prevDates.includes(x.date)));
 
-      // —— 伤病与疲劳管理 ——
       const mParts = [];
       if (injuries.length) {
-        mParts.push('伤病：' + injuries.map(x =>
-          `周${weekDay(x.date)}${x.bodyPart}（${x.severity}/5）${x.symptom ? '，' + x.symptom : ''}${x.treatment ? '，已' + x.treatment : ''}`
-        ).join('；') + '。持续关注恢复情况，未影响训练连续性。');
+        mParts.push('本周伤病：' + injuries.map(x =>
+          `周${weekDay(x.date)} ${x.bodyPart || '—'} ${x.severity ?? '—'}/5${x.symptom ? '（' + x.symptom + '）' : ''}${x.treatment ? '，' + (/^已/.test(x.treatment) ? '' : '已') + x.treatment : ''}`
+        ).join('；') + '。');
       } else {
-        mParts.push('本周无伤病记录，训练连续性良好。');
+        mParts.push('本周无伤病记录。');
       }
-      let avgF = 0;
       if (recs.length) {
-        avgF = recs.reduce((s, x) => s + (x.fatigue || 0), 0) / recs.length;
-        const fatJ = avgF <= 2 ? '恢复充分' : avgF <= 3 ? '属正常训练反应' : avgF <= 4 ? '偏高，注意增加恢复措施' : '过高，建议主动减量';
-        mParts.push(`平均疲劳 ${avgF.toFixed(1)}/5，${fatJ}。`);
+        const fatigue = recs.filter(x => x.fatigue > 0);
+        if (fatigue.length) {
+          const avgF = fatigue.reduce((s, x) => s + x.fatigue, 0) / fatigue.length;
+          mParts.push(`平均疲劳 ${avgF.toFixed(1)}/5。`);
+        }
         const sl = recs.filter(x => x.sleepHours > 0);
         if (sl.length) {
           const avgS = sl.reduce((s, x) => s + x.sleepHours, 0) / sl.length;
-          mParts.push(`平均睡眠 ${avgS.toFixed(1)}h，${avgS >= 7 ? '基本到位' : '不足，下周优先补觉'}。`);
+          mParts.push(`平均睡眠 ${avgS.toFixed(1)}h。`);
         }
         const hrvL = recs.map(x => x.hrvLevel).filter(Boolean);
         if (hrvL.length) {
-          const top = hrvL.sort((a, b) => hrvL.filter(v => v === a).length - hrvL.filter(v => v === b).length).pop();
-          mParts.push(`HRV 多数为「${top}」。`);
+          const majority = hrvL.find(v => hrvL.filter(h => h === v).length > hrvL.length / 2);
+          if (majority) mParts.push(`HRV 多数为「${majority}」。`);
         }
         const ms = recs.flatMap(x => x.measures || []);
         if (ms.length) mParts.push(`康复措施：${[...new Set(ms)].join('、')}。`);
       }
 
-      // —— 本周总结与下周展望 ——
+      // 本周总结只列事实，第一人称体会留给本人补充。
       const sParts = [];
       sParts.push(`本周跑量约 ${Math.round(totalKm * 100) / 100}km` +
-        (prevKm >= 20 ? `（环比上周 ${totalKm >= prevKm ? '+' : ''}${Math.round((totalKm - prevKm) * 100) / 100}km）` : '') +
         `，跑步 ${countTrainingDays(runs)} 天` + (strengthCnt ? `，力量训练 ${strengthCnt} 次共 ${strengthMin} 分钟` : '') + '。');
       const execution = weeklyExecution(trainings);
-      const bad = trainings.filter(t => t.completion === '未完成' || t.completion === '打折完成');
-      if (execution) {
-        sParts.push(`课表执行：${execution} 次按量完成` +
-          (bad.length ? `；${bad.map(t => `周${weekDay(t.date)}${t.type}（${t.completion}）`).join('、')}需回看原因` : '') + '。');
-      }
-      const longest = runs.reduce((a, b) => ((b.distance || 0) > (a.distance || 0) ? b : a), { distance: 0 });
-      if (longest.distance >= 18) sParts.push(`长距离 ${longest.distance}km 完成，耐力底气继续累积。`);
-      const dcs = JSON.parse(localStorage.getItem('marathon_decoupling_records') || '[]').filter(x => dates.includes(x.date));
-      if (dcs.length) {
-        const best = Math.min(...dcs.map(x => x.drift));
-        sParts.push(best < 5 ? `长距离解耦漂移 ${best}%（达标），能量管理到位。`
-          : best <= 8 ? `长距离解耦漂移 ${best}%，尚可，继续盯补给。`
-          : `长距离解耦漂移 ${best}% 偏高，下周长距离全程演练补给节奏。`);
-      }
-      let outlook = '下周展望：';
-      if (bad.length || avgF >= 4 || injuries.some(x => x.severity >= 3)) {
-        outlook += '先把恢复和执行质量找回来' + (bad.length ? '，补回落下的课' : '') + '，再谈加量。';
-      } else {
-        outlook += '状态在线，按计划稳步推进；长距离继续按比赛剧本全流程彩排。';
-      }
-      sParts.push(outlook);
+      if (execution) sParts.push(`课表执行：${execution} 次按量完成。`);
 
       return { management: mParts.join(''), summary: sParts.join('') };
     }
@@ -6189,18 +6356,14 @@
       const drafts = buildWeeklyDrafts(getWeekDates(weeklyOffset));
       document.getElementById('weeklyManagement').value = drafts.management;
       document.getElementById('weeklySummary').value = drafts.summary;
-      showToast('已按本周数据重新生成草稿，可手动修改', 'success');
+      showToast('已按本周数据生成草稿（总结请按第一人称补充）', 'success');
     }
 
     function collectWeeklyData() {
       const dates = getWeekDates(weeklyOffset);
       const trainings = loadFromStorage('training').filter(t => dates.includes(t.date));
-      const planHist = JSON.parse(localStorage.getItem('marathon_plan_history') || '{}');
-      const legacyPlan = loadFromStorage('plan');
-      const legacyMatches = legacyPlan && legacyPlan.days && (legacyPlan.weekStart === dates[0]
-        || (!legacyPlan.weekStart && dates[0] === getWeekDates(0)[0]));
-      const plan = planHist[dates[0]] || (legacyMatches ? legacyPlan : null);
-      const decoupling = JSON.parse(localStorage.getItem('marathon_decoupling_records') || '[]');
+      const plan = weeklyPlan(dates);
+      const overrides = weekOverrides();
       const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
       const totalKm = sumRunKm(trainings);
       let strengthMin = 0, strengthCnt = 0;
@@ -6208,8 +6371,7 @@
       const strTypeMap = {};
       const rows = dates.map((d, i) => {
         const dayRecs = trainings.filter(x => x.date === d);
-        const dc = decoupling.find(x => x.date === d);
-        const planRaw = (plan && plan.days && plan.days[i]) ? ((plan.daysRaw && plan.daysRaw[i]) || plan.days[i]) : '';
+        const planRaw = (plan && ((plan.daysRaw && plan.daysRaw[i]) || (plan.days && plan.days[i]))) || '';
         const planCat = planRaw ? planCategoryShort(planRaw) : '';
         const planHasStr = /力量|技术/.test(planCat);
         const totDist = sumRunKm(dayRecs);
@@ -6218,12 +6380,7 @@
         const totExtraRun = dayRecs.reduce((s, t) => s + num(t.extraRunKm), 0);
         const hrRecs = dayRecs.filter(t => t.hr);
         const hrAvg = hrRecs.length ? Math.round(hrRecs.reduce((s, t) => s + t.hr, 0) / hrRecs.length) : null;
-        let dayNotesAll = {};
-        try { dayNotesAll = JSON.parse(localStorage.getItem('marathon_day_notes') || '{}'); } catch (e) { dayNotesAll = {}; }
-        if (!dayNotesAll || typeof dayNotesAll !== 'object' || Array.isArray(dayNotesAll)) dayNotesAll = {};
-        const notesJoin = dayRecs.length === 1
-          ? (dayRecs[0].notes || '')
-          : (dayNotesAll[d] || dayRecs.map(t => t.notes).filter(Boolean).join('\n'));
+        const notesJoin = weeklyNotesText(dayRecs, d);
         // 力量：按天计次 + 内容细分（一天多条力量也只算一次）
         const strParts = [];
         const kindsToday = new Set();
@@ -6239,44 +6396,18 @@
         });
         kindsToday.forEach(k => { strTypeMap[k] = (strTypeMap[k] || 0) + 1; });
         const strPart = strParts.join('；');
-        // 实际完成情况 = 当天每条记录各一行（课表内项目 + 热身冷身；课表含力量时力量也算课表内）
-        const lines = [];
-        dayRecs.forEach(t => {
-          if (t.type === '力量训练') {
-            lines.push('力量训练' + (t.duration ? ` ${t.duration}min` : '') + (t.hr ? ` 均心率${t.hr}` : ''));
-          } else if (t.distance) {
-            const p = t.duration ? secToPace(t.duration / t.distance * 60) : '';
-            lines.push(`${t.type} ${t.distance}km` + (p ? ` / ${p}` : '') + (t.duration ? ` / ${t.duration}min` : '') + (t.hr ? ` 均心率${t.hr}` : ''));
-          } else {
-            lines.push(`${t.type || '训练'}${t.duration ? ` ${t.duration}min` : ''}`);
-          }
-          if (t.completion && t.completion !== '按计划完成') lines.push(`　（${t.completion}）`);
-        });
-        if (totWarm) lines.push(`＋热身冷身 ${totWarm}km`);
-        if (dc) lines.push(`解耦漂移 ${dc.drift}%`);
-        if (planHasStr && strPart) lines.push(strPart);
-        const actualCell = lines.join('\n') || '—';
-        const ovD = weekOverrides()[d] || {};
-        const actual = ovValue(ovD.actual) !== undefined ? ovValue(ovD.actual) : actualCell;
-        // 额外训练 = 课表之外的安排（课表外力量、额外跑量、其他内容）；不含热身冷身
-        const exBits = [];
-        if (!planHasStr && strPart) exBits.push(strPart);
-        if (totExtraRun) exBits.push(`额外跑 ${totExtraRun}km`);
-        if (!strPart) {
-          const otherExtra = dayRecs.map(t => t.extra).filter(Boolean).join('；');
-          if (otherExtra) exBits.push(otherExtra);
-        }
-        const extraCell = exBits.join('；') || '无';
-        const autoVals = { plan: planRaw, actual: actualCell, extra: extraCell, notes: notesJoin };
+        const ovD = overrides[d] || {};
+        const autoVals = { plan: planRaw, actual: weeklyActualLines({ recs: dayRecs }), extra: '无', notes: notesJoin };
+        const actual = ovValue(ovD.actual) !== undefined ? ovValue(ovD.actual) : autoVals.actual;
         const firstType = dayRecs.length ? dayRecs.map(t => t.type || '训练').join('＋') : '—';
         return {
-          day: `${dayNames[i]} ${d.slice(5).replace('-', '月')}日`,
+          day: `${dayNames[i]} ${Number(d.slice(5, 7))}月${Number(d.slice(8))}日`,
           type: firstType,
           recs: dayRecs,
           plan: ovValue(ovD.plan) !== undefined ? ovValue(ovD.plan) : planRaw,
           actual,
-          actualCell: ovValue(ovD.actual) !== undefined ? ovValue(ovD.actual) : actualCell,
-          extraCell: ovValue(ovD.extra) !== undefined ? ovValue(ovD.extra) : extraCell,
+          actualCell: actual,
+          extraCell: ovValue(ovD.extra) !== undefined ? ovValue(ovD.extra) : '无',
           extra: dayRecs.map(t => t.extra).filter(Boolean).join('；') || '无',
           notes: ovValue(ovD.notes) !== undefined ? ovValue(ovD.notes) : notesJoin,
           planCat,
@@ -6316,7 +6447,7 @@
       all[date][field] = { v: text, base };
       localStorage.setItem('marathon_week_overrides', JSON.stringify(all));
       weeklyEditing = null;
-      renderWeekly(weeklyOffset);
+      renderWeeklyCards(collectWeeklyData().rows);
       showToast('已保存', 'success');
     }
     function clearWeekAll() {
@@ -6326,7 +6457,7 @@
       dates.forEach(d => delete all[d]);
       localStorage.setItem('marathon_week_overrides', JSON.stringify(all));
       weeklyEditing = null;
-      renderWeekly(weeklyOffset);
+      renderWeeklyCards(collectWeeklyData().rows);
       showToast('本周手改已全部清除', 'success');
     }
     function clearWeekOverride(date, field) {
@@ -6337,21 +6468,29 @@
         localStorage.setItem('marathon_week_overrides', JSON.stringify(all));
       }
       weeklyEditing = null;
-      renderWeekly(weeklyOffset);
+      renderWeeklyCards(collectWeeklyData().rows);
       showToast('已恢复自动生成', 'success');
     }
-    function wkCell(x, field, rawText) {
+    function wkBlock(x, field, rawText, label) {
       const ov = (weekOverrides()[x.dateRaw] || {})[field];
       const stale = ovIsStale(x, field, ov);
-      const mark = ov === undefined ? ''
-        : (stale
-            ? ' <span style="color:var(--accent);font-size:11px" title="你手动改过，之后系统数据又有更新">⟳数据已更新</span>'
-            : ' <span style="color:var(--secondary);font-size:10px" title="已手动修改">✎已手改</span>');
-      const text = esc(rawText).replace(/\n/g, '<br>');
-      const htmlText = field === 'plan' && text ? '<span class="wk-plan">' + text + '</span>' : text;
-      const body = htmlText || '<span style="color:var(--surface-lighter)">点击编辑…</span>';
-      return `<td style="cursor:pointer;min-width:140px;position:relative" data-date="${esc(x.dateRaw)}" data-field="${esc(field)}" onclick="startEditWeekCell(this.dataset.date,this.dataset.field)" title="点击编辑">
-        <span style="position:absolute;top:4px;right:6px;font-size:10px;opacity:.45">✏️</span>${body}${mark}</td>`;
+      const mark = ov === undefined ? '' : (stale ? '⟳数据已更新' : '✎已手改');
+      const text = rawText || '';
+      return `<div class="wk-block" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" data-date="${esc(x.dateRaw)}" data-field="${esc(field)}" onclick="startEditWeekCell(this.dataset.date,this.dataset.field)">
+        <div class="wk-block-label">${esc(label)}${mark ? ' <span class="wk-mark">' + esc(mark) + '</span>' : ''}</div>
+        <div class="wk-block-body">${text ? esc(text).replace(/\n/g, '<br>') : '<span style="color:var(--text-secondary)">点击填写…</span>'}</div>
+      </div>`;
+    }
+
+    function renderWeeklyCards(rows) {
+      document.getElementById('weeklyCards').innerHTML = rows.map(x => `
+        <div class="wk-card">
+          <div class="wk-card-head"><b>${esc(x.day)}</b>${esc(weeklyTypeLabel(x.plan, x.recs).replace(/\n/g, ' · '))}</div>
+          ${wkBlock(x, 'plan', x.plan, '计划')}
+          ${wkBlock(x, 'actual', x.actualCell, '实际完成')}
+          ${wkBlock(x, 'extra', x.extraCell, '额外训练')}
+          ${wkBlock(x, 'notes', x.notes, '训练感受')}
+        </div>`).join('');
     }
 
     // 周报单元格：弹窗编辑（手机窄屏下比内嵌输入框可靠）
@@ -6396,13 +6535,10 @@
 
     function renderWeekly(offset = 0) {
       weeklyOffset = offset;
-      const { dates, rows, totalKm, strengthMin, strDays } = collectWeeklyData();
+      const { dates, rows } = collectWeeklyData();
       const injuries = loadFromStorage('injury');
-      const recovery = loadFromStorage('recovery');
 
       document.getElementById('weeklyRange').textContent = `${formatDate(dates[0])} - ${formatDate(dates[6])}`;
-      document.getElementById('weeklyKm').textContent = totalKm.toFixed(1);
-      document.getElementById('weeklyStrength').textContent = strDays ? `${strengthMin}min / ${strDays}天` : '—';
 
       // 本周无记录时，提示最近记录在哪一周并可一键跳转
       const hint = document.getElementById('weeklyHint');
@@ -6423,25 +6559,17 @@
         } else hint.style.display = 'none';
       }
 
-      document.getElementById('weeklyTbody').innerHTML = rows.map(x => `
-        <tr>
-          <td style="white-space:nowrap">${esc(x.day)}</td>
-          ${wkCell(x, 'plan', x.plan)}
-          ${wkCell(x, 'actual', x.actualCell || x.actual)}
-          ${wkCell(x, 'extra', x.extraCell || '无')}
-          ${wkCell(x, 'notes', x.notes)}
-        </tr>`).join('');
+      renderWeeklyCards(rows);
 
       const wkInj = injuries.filter(x => dates.includes(x.date));
       document.getElementById('weeklyInjuries').textContent = wkInj.length
         ? '⚠️ 本周伤病记录：' + wkInj.map(x => `${x.date.slice(5)} ${x.bodyPart}(严重度${x.severity}/5)`).join('；')
         : '✅ 本周无伤病记录';
 
-      const wkRec = recovery.filter(x => dates.includes(x.date));
-      document.getElementById('weeklyFatigueAvg').textContent = wkRec.length
-        ? (wkRec.reduce((s, x) => s + (x.fatigue || 0), 0) / wkRec.length).toFixed(1) + ' / 5'
-        : '—';
-
+      const settings = weeklySettings();
+      document.getElementById('weeklyCamp').value = settings.camp;
+      document.getElementById('weeklyGroup').value = settings.group;
+      document.getElementById('weeklySeasonStart').value = settings.seasonStart;
       const reports = JSON.parse(localStorage.getItem('marathon_weekly_reports') || '[]');
       const saved = reports.find(r => r.weekStart === dates[0]);
       document.getElementById('weeklyFatigue').value = saved ? saved.fatigue : 3;
@@ -6449,7 +6577,8 @@
       document.getElementById('weeklyInjuryIdx').value = saved ? saved.injury : 0;
       document.getElementById('weeklyInjuryIdxValue').textContent = saved ? saved.injury : 0;
       const titleEl = document.getElementById('weeklyTitle');
-      if (titleEl) titleEl.value = (saved && saved.title) ? saved.title : `周训练情况反馈（${dates[0]} 至 ${dates[6]}）`;
+      titleEl.value = saved && saved.title ? saved.title : weeklyTitleAuto(dates);
+      updateWeeklyStatus(dates);
       document.getElementById('weeklyManagement').value = saved ? saved.management : '';
       document.getElementById('weeklySummary').value = saved ? saved.summary : '';
       // 本周还没保存过 → 自动起草两段文字（可手动改）
@@ -6487,10 +6616,13 @@
       }
       if (typeof ExcelJS === 'undefined') { showToast('表格组件未加载，请刷新后重试', 'error'); return; }
       const r = saveWeeklyReport(true);
-      const { dates, rows, totalKm, strDays, strTypeMap } = collectWeeklyData();
+      const { dates, rows } = collectWeeklyData();
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet('周报');
-      ws.columns = [{ width: 8 }, { width: 10.7 }, { width: 27.7 }, { width: 32 }, { width: 15.1 }, { width: 39.4 }];
+      ws.columns = [10, 13, 30, 32, 17, 42].map(width => ({ width }));
+      ws.views = [{ state: 'frozen', ySplit: 3 }];
+      ws.properties = ws.properties || {};
+      ws.properties.tabColor = { argb: 'FF1F4E79' };
 
       const FONT = 'Microsoft YaHei';
       const thin = { style: 'thin', color: { argb: 'FFBFBFBF' } };
@@ -6498,49 +6630,12 @@
       const fill = argb => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
       const typeFill = c => /力量/.test(c) ? 'FFD9D2E9' : /速度/.test(c) ? 'FFF8CBAD'
         : /耐力/.test(c) ? 'FFC6E0B4' : /恢复/.test(c) ? 'FFBDD7EE' : /休息/.test(c) ? 'FFF2F2F2' : 'FFE7E6E6';
-      const fmtHMS = min => {
-        const t = Math.round((min || 0) * 60), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), ss = t % 60;
-        return h ? `${h}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${m}:${String(ss).padStart(2, '0')}`;
-      };
-      const prettyPlan = raw => {
-        if (!raw) return '';
-        const items = splitPlanItems(raw);
-        let text = items.length ? items.join('\n') : raw;
-        return text.replace(/训练地点[:：]\s*/g, '\n📍').replace(/^\n/, '').trim();
-      };
-      const actualCell = x => {
-        const lines = [];
-        const recs = (x.recs && x.recs.length) ? x.recs : [{ type: x.type, distance: x.dist, duration: x.dur, hr: x.hr, completion: x.completion }];
-        recs.forEach(t => {
-          if (t.type === '力量训练') {
-            lines.push('力量训练' + (t.duration ? ` 用时 ${fmtHMS(t.duration)}` : '') + (t.hr ? `｜均心率 ${t.hr}` : ''));
-          } else if (t.distance) {
-            lines.push(`${t.type} ${t.distance} km`);
-            const parts = [];
-            if (t.duration) { parts.push(`用时 ${fmtHMS(t.duration)}`); parts.push(`均配 ${secToPace(t.duration / t.distance * 60)}/km`); }
-            if (t.hr) parts.push(`均心率 ${t.hr}`);
-            if (parts.length) lines.push(parts.join('｜'));
-          } else {
-            lines.push(`${t.type || '训练'}${t.duration ? ' ' + fmtHMS(t.duration) : ''}`);
-          }
-          if (t.completion && t.completion !== '按计划完成') lines.push(`（${t.completion}）`);
-        });
-        if (x.warmupKm) lines.push(`＋热身冷身 ${x.warmupKm} km`);
-        if (x.planHasStr && x.strength) lines.push(x.strength);
-        return lines.join('\n') || '—';
-      };
       const dayLabel = x => {
         const [mm, dd] = x.dateRaw.slice(5).split('-');
         return `${x.day.split(' ')[0]}\n${parseInt(mm)}月${parseInt(dd)}日`;
       };
 
-      // 统计条数据
-      const trainings = rows.flatMap(x => x.recs);
-      const runDays = countTrainingDays(trainings);
-      const maxDist = Math.max(0, ...rows.map(x => x.dist || 0));
-      const execution = weeklyExecution(trainings);
-      const titleRow = (document.getElementById('weeklyTitle') || {}).value
-        || `周训练情况反馈（${dates[0]} 至 ${dates[6]}）`;
+      const titleRow = r.title || weeklyTitleAuto(dates);
 
       // ① 标题
       ws.mergeCells('A1:F1');
@@ -6554,7 +6649,7 @@
       // ② 统计条
       ws.mergeCells('A2:F2');
       const c2 = ws.getCell('A2');
-      c2.value = `📊 跑量约${totalKm.toFixed(1)}km（${runDays}天）｜力量${strDays}次｜课表执行 ${execution || '--'}｜最长距离 ${Math.round(maxDist)}km｜疲劳${r.fatigue}/5 伤病${r.injury}/5`;
+      c2.value = weeklyStatus(dates, r.fatigue, r.injury);
       c2.font = { name: FONT, size: 10, bold: true, color: { argb: 'FF1F4E79' } };
       c2.fill = fill('FFDDEBF7');
       c2.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
@@ -6576,13 +6671,15 @@
       // ④ 七天数据行
       const overrides = weekOverrides();
       rows.forEach((x, idx) => {
-        const typeText = x.planCat || x.recordCat || '';
+        const typeText = weeklyTypeLabel(x.plan, x.recs);
         const ov = overrides[x.dateRaw] || {};
         const ovPlan = ovValue(ov.plan), ovActual = ovValue(ov.actual);
-        const planText = ovPlan !== undefined ? ovPlan : prettyPlan(x.plan);
-        const actualText = ovActual !== undefined ? ovActual : actualCell(x);
+        const ovNotes = ovValue(ov.notes);
+        const planText = ovPlan !== undefined ? ovPlan : (x.plan || '');
+        const actualText = ovActual !== undefined ? ovActual : weeklyActualLines(x);
         const extraText = x.extraCell || '无';
-        const vals = [dayLabel(x), typeText, planText, actualText, extraText, x.notes || ''];
+        const notesText = ovNotes !== undefined ? ovNotes : weeklyNotesText(x.recs, x.dateRaw);
+        const vals = [dayLabel(x), typeText, planText, actualText, extraText, notesText];
         const row = ws.getRow(idx + 4);
         row.values = vals;
         // 行高按内容估算
@@ -6592,7 +6689,7 @@
           Math.ceil((vals[4] || '').length / 12),
           Math.ceil((vals[5] || '').length / 28)
         );
-        row.height = Math.max(45, Math.min(100, est * 13 + 8));
+        row.height = Math.max(45, Math.min(130, est * 13 + 8));
         for (let c = 1; c <= 6; c++) {
           const cell = row.getCell(c);
           cell.border = border;
@@ -6610,18 +6707,19 @@
       ws.mergeCells(`A${row11}:C${row11}`);
       ws.mergeCells(`D${row11}:F${row11}`);
       const a11 = ws.getCell(`A${row11}`);
-      a11.value = `疲劳程度：${r.fatigue}（1-5）\n伤病指数：${r.injury}（0-5，0=无伤病）`;
+      a11.value = `疲劳程度：${r.fatigue}/5\n伤病指数：${r.injury}/5`;
       a11.font = { name: FONT, size: 9, bold: true, color: { argb: 'FF9C5700' } };
       a11.fill = fill('FFFFF2CC');
       a11.alignment = { horizontal: 'center', vertical: 'center', wrapText: true };
       a11.border = border;
       const d11 = ws.getCell(`D${row11}`);
-      d11.value = `伤病与疲劳管理：${r.management || '—'}`;
+      d11.value = r.management || '—';
       d11.font = { name: FONT, size: 9 };
       d11.alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
       d11.border = border;
       for (let c = 2; c <= 6; c++) ws.getCell(row11, c).border = border;
-      ws.getRow(row11).height = 45;
+      const paragraphHeight = text => text.split('\n').reduce((h, line) => h + Math.max(1, Math.ceil(line.length / 42)) * 14, 6);
+      ws.getRow(row11).height = Math.max(45, Math.min(60, paragraphHeight(r.management)));
 
       // ⑥ 本周总结
       const row12 = row11 + 1;
@@ -6632,10 +6730,8 @@
       a12.font = { name: FONT, size: 10, bold: true, color: { argb: 'FF375623' } };
       a12.fill = fill('FFE2EFDA');
       a12.alignment = { horizontal: 'center', vertical: 'center', wrapText: true };
-      const typeDetail = Object.keys(strTypeMap).length
-        ? `（${Object.entries(strTypeMap).map(([k, v]) => `${k}×${v}`).join('，')}）` : '';
       const c12 = ws.getCell(`C${row12}`);
-      c12.value = `本周跑量：约${totalKm.toFixed(1)}km\n力量训练：${strDays}次${typeDetail}`;
+      c12.value = weeklyChecklist(dates);
       c12.font = { name: FONT, size: 9, bold: true, color: { argb: 'FF375623' } };
       c12.fill = fill('FFE2EFDA');
       c12.alignment = { horizontal: 'center', vertical: 'center', wrapText: true };
@@ -6644,7 +6740,7 @@
       d12.font = { name: FONT, size: 9 };
       d12.alignment = { horizontal: 'left', vertical: 'top', wrapText: true };
       for (let c = 1; c <= 6; c++) ws.getCell(row12, c).border = border;
-      ws.getRow(row12).height = 86;
+      ws.getRow(row12).height = Math.max(86, Math.min(120, paragraphHeight(r.summary)));
 
       // 写出 + 手机分享 / 桌面下载
       const fname = `三本账周报-${dates[0]}.xlsx`;
@@ -6687,20 +6783,19 @@
 
     function copyWeeklyText() {
       const r = saveWeeklyReport(true);
-      const { dates, rows, totalKm, strDays, strTypeMap } = collectWeeklyData();
-      const lines = [`周训练情况反馈 (${dates[0].slice(5)} - ${dates[6].slice(5)})`, ''];
+      const { dates, rows } = collectWeeklyData();
+      const lines = [r.title || weeklyTitleAuto(dates), '', weeklyStatus(dates, r.fatigue, r.injury), ''];
       rows.forEach(x => {
-        lines.push(`【${x.day}】${x.type}`);
-        if (x.plan) lines.push(`计划：${x.plan}`);
+        lines.push(`【${x.day}】${weeklyTypeLabel(x.plan, x.recs).replace(/\n/g, ' · ')}`);
+        lines.push(`计划：${x.plan}`);
         lines.push(`实际：${x.actual}`);
-        if (x.extra && x.extra !== '无') lines.push(`额外：${x.extra}`);
+        if (x.extraCell && x.extraCell !== '无') lines.push(`额外：${x.extraCell}`);
         if (x.notes) lines.push(`感受：${x.notes}`);
         lines.push('');
       });
-      lines.push(`疲劳程度：${r.fatigue}/5 ｜ 伤病指数：${r.injury}（0-5，0=无伤病）`);
-      if (r.management) lines.push(`伤病与疲劳管理：${r.management}`);
-      lines.push(`本周跑量：约${Math.round(totalKm * 100) / 100}km`);
-      if (strDays) lines.push(`力量训练：${strDays} 天（次）${Object.keys(strTypeMap).length ? '｜' + Object.entries(strTypeMap).map(([k, v]) => `${k}×${v}`).join('，') : ''}`);
+      lines.push(`疲劳程度：${r.fatigue}/5 ｜ 伤病指数：${r.injury}/5`);
+      if (r.management) lines.push(`伤病与恢复情况：${r.management}`);
+      lines.push(weeklyChecklist(dates));
       if (r.summary) lines.push(`本周总结：${r.summary}`);
       const text = lines.join('\n');
       const fallback = () => {
