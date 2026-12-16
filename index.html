@@ -1478,6 +1478,25 @@
     /* 伤病部位多选 */
     .ip-chip { background: var(--surface-light); border: 1px solid var(--surface-lighter); border-radius: 999px; padding: 6px 14px; font-size: 13px; cursor: pointer; color: var(--text-secondary); user-select: none; }
     .ip-chip.active { background: rgba(239,68,68,.15); border-color: var(--danger); color: #FCA5A5; }
+    /* 晨检、今日安排与跑步到账 */
+    .ck-badge { border-radius:999px; padding:4px 10px; background:var(--surface-light); font-size:13px; font-weight:600; }
+    .ck-muted, .ck-badge { color:var(--text-secondary); }
+    .ck-badge.plan { color:var(--primary); }
+    .ck-badge.downgrade, .ck-action.downgrade { color:var(--warning); }
+    .ck-badge.stop, .ck-action.stop { color:var(--danger); }
+    .ck-form { display:grid; gap:8px; }
+    .ck-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+    .ck-row label { min-width:0; font-size:13px; color:var(--text-secondary); }
+    .ck-row .form-input { margin-top:3px; min-width:0; height:42px; padding:8px 10px; color-scheme:dark; font-size:16px; }
+    .ck-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+    .ck-choice { flex:1; padding:10px 6px; border-radius:8px; border:1px solid transparent; background:var(--surface-light); color:var(--text); cursor:pointer; }
+    .ck-choice.active { color:var(--primary); border-color:var(--primary); }
+    .ck-note { margin-top:10px; }
+    .ck-action { margin-top:8px; font-weight:600; }
+    .plan-pre { white-space:pre-wrap; }
+    #checkinCard, #todayPlanCard, #arrivalCard { font-size:14px; overflow-wrap:anywhere; }
+    #checkinCard .card-header, #todayPlanCard .card-title, #arrivalCard .card-header { margin-bottom:8px; }
+    #arrivalSaved { color:var(--primary); }
   </style>
 </head>
 <body>
@@ -1491,7 +1510,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.27.1</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.28.0</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -1534,6 +1553,81 @@
       </div>
       <!-- Today Tab -->
       <div class="tab-content active" id="tab-today">
+        <div class="card" id="checkinCard">
+          <div class="card-header">
+            <span class="card-title">🩺 今天怎么练？</span>
+            <span class="ck-badge" id="checkinBadge" aria-live="polite">⚪ 未判</span>
+          </div>
+          <div id="checkinForm" class="ck-form" onchange="updateCheckinHint()">
+            <div class="ck-muted" id="checkinHint">缺：晨起疼痛、夜痛</div>
+            <div class="ck-row">
+              <label>晨起疼痛（0–5）
+                <select class="form-input" id="ckMorning">
+                  <option value="">请选择</option>
+                  <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+                </select>
+              </label>
+              <label>昨夜夜痛
+                <select class="form-input" id="ckNight">
+                  <option value="">请选择</option><option>无</option><option>有</option><option>不确定</option>
+                </select>
+              </label>
+            </div>
+            <div class="ck-row">
+              <label>最近跑中疼痛峰值
+                <select class="form-input" id="ckRunPain">
+                  <option value="">未填</option>
+                  <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+                </select>
+              </label>
+              <label>跑中疼痛日期
+                <input class="form-input" id="ckRunPainDate" type="date">
+              </label>
+            </div>
+            <div class="ck-row">
+              <label>重点部位
+                <select class="form-input" id="ckFocusPart">
+                  <option>无</option><option>右膝</option><option>左膝</option><option>右踝</option>
+                  <option>左踝</option><option>耻骨</option><option>其他</option>
+                </select>
+              </label>
+              <label>重点部位点痛
+                <select class="form-input" id="ckFocusPain">
+                  <option value="">未填</option>
+                  <option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+                </select>
+              </label>
+            </div>
+            <button class="btn btn-primary" onclick="saveCheckin()">完成晨检</button>
+          </div>
+          <div id="checkinResult" style="display:none">
+            <div id="checkinReason"></div>
+            <div id="checkinAction"></div>
+            <div class="ck-actions"><button class="btn btn-secondary" onclick="renderCheckinCard(true)">修改信号</button></div>
+          </div>
+        </div>
+
+        <div class="card" id="todayPlanCard"></div>
+
+        <div class="card" id="arrivalCard" style="display:none">
+          <div class="card-header">
+            <span class="card-title">🏃 今天已到账</span>
+            <strong id="arrivalTotal"></strong>
+          </div>
+          <div id="arrivalMain"></div>
+          <div class="ck-muted" id="arrivalOther"></div>
+          <div id="arrivalSaved" aria-live="polite"></div>
+          <div class="ck-actions">今天跑得怎么样？</div>
+          <div class="ck-actions">
+            <button class="ck-choice" value="1" onclick="selectArrivalFeeling(this)">很轻松</button>
+            <button class="ck-choice" value="3" onclick="selectArrivalFeeling(this)">适中</button>
+            <button class="ck-choice" value="4" onclick="selectArrivalFeeling(this)">较累</button>
+            <button class="ck-choice" value="5" onclick="selectArrivalFeeling(this)">很累</button>
+          </div>
+          <input class="form-input ck-note" type="text" id="arrivalNote" aria-label="跑步感受" placeholder="一句话，比如：第四圈有点沉，最后还有余力">
+          <div class="ck-actions"><button class="btn btn-primary" onclick="saveArrivalFeeling()">保存感受</button></div>
+        </div>
+
         <!-- 长跑后 · 解耦检查 -->
         <div class="decoupling-card" id="decouplingCard" style="display:none">
           <div class="dc-head">
@@ -2454,7 +2548,8 @@
       diet: 'marathon_diet_records',
       body: 'marathon_body_records',
       goals: 'marathon_goals',
-      plan: 'marathon_week_plan'
+      plan: 'marathon_week_plan',
+      checkins: 'marathon_checkins'
     };
 
     // 数值安全：任何来源的数字都强制转 number（防字符串拼接出乱码）
@@ -2500,6 +2595,10 @@
       initTabs();
       initRangeSliders();
       loadTodayData();
+      renderCheckinCard();
+      renderTodayPlanCard(getDateStr());
+      renderDayPlan(getDateStr(), true);
+      renderArrivalCard();
       loadGoals();
       loadRecords();
       renderAnalysis();
@@ -2680,6 +2779,271 @@
 
     function generateId() {
       return Date.now().toString(36) + Math.random().toString(36).substr(2);
+    }
+
+    // 晨检规则按优先级排列，导出的 JSON 与这里共用一份定义。
+    const CHECKIN_RULES_VERSION = '1';
+    const CHECKIN_RULES = [
+      { id: 'night_pain', label: '夜痛', condition: '昨夜夜痛 = 有', signal: 'nightPain', op: 'eq', value: '有', decision: 'stop',
+        reason: '昨夜有夜痛 → 次日停跑（铁律 2）', action: '停跑：只做拉伸/轻活动；若疼痛持续或加重请就医' },
+      { id: 'run_pain_4', label: '跑中痛≥4', condition: '最近跑中疼痛峰值 ≥4（7 天内）', signal: 'runPain', op: 'gte', value: 4, withinDays: 7, decision: 'stop',
+        reason: '跑中痛 {runPain}/5 ≥4 → 停跑', action: '停跑：只做拉伸/轻活动；若疼痛持续或加重请就医' },
+      { id: 'morning_pain_3', label: '晨起疼痛≥3', condition: '晨起疼痛 ≥3', signal: 'morningPain', op: 'gte', value: 3, decision: 'downgrade',
+        reason: '晨起疼痛 {morningPain}/5 ≥3 → 当日降级', action: '降级：取消质量课，改 E 恢复跑；力量减半' },
+      { id: 'run_pain_3', label: '跑中痛≥3', condition: '最近跑中疼痛峰值 ≥3（7 天内）', signal: 'runPain', op: 'gte', value: 3, withinDays: 7, decision: 'downgrade',
+        reason: '跑中痛 {runPain}/5 ≥3 → 当日降级（铁律 1）', action: '降级：取消质量课，改 E 恢复跑；力量减半' },
+      { id: 'focus_pain_2', label: '重点部位点痛≥2', condition: '重点部位点痛 ≥2', signal: 'focusPain', op: 'gte', value: 2, decision: 'downgrade',
+        reason: '重点部位点痛 {focusPain}/5 ≥2 → 当日降级', action: '降级：取消质量课，改 E 恢复跑；力量减半' },
+      { id: 'two_day_abnormal', label: '连续两日异常', condition: '连续两日晨起疼痛均 ≥2 或有效跑中痛均 ≥2', signal: 'consecutive', op: 'abnormalDays', value: 2, decision: 'downgrade',
+        reason: '连续两日异常 → 力量减半并标黄', action: '降级：力量减半并标黄' }
+    ];
+
+    function missingCheckinSignals(signals) {
+      const missing = [];
+      if (signals.morningPain == null || signals.morningPain === '') missing.push('晨起疼痛');
+      if (signals.nightPain == null || signals.nightPain === '') missing.push('夜痛');
+      return missing;
+    }
+
+    function computeCheckinDecision(signals, history, todayStr = getDateStr()) {
+      // ISO 日期按自然日相减。昨天的跑中痛窗口也以昨天为基准。
+      const day = 86400000;
+      function validRunPain(s, date, withinDays) {
+        if (!s.runPainDate) return s.runPain;
+        const age = (Date.parse(date) - Date.parse(s.runPainDate)) / day;
+        return age >= 0 && age <= withinDays ? s.runPain : null;
+      }
+      const base = CHECKIN_RULES.find(rule => {
+        if (rule.signal === 'consecutive') return false;
+        const value = rule.signal === 'runPain' ? validRunPain(signals, todayStr, rule.withinDays) : signals[rule.signal];
+        if (value == null || value === '') return false;
+        return rule.op === 'eq' ? value === rule.value : value >= rule.value;
+      });
+      function result(rule) {
+        const reason = rule.reason.replace(/\{(runPain|morningPain|focusPain)\}/g, (_, key) => signals[key]);
+        return { decision: rule.decision, reason, action: rule.action, missing: [], ruleId: rule.id };
+      }
+      if (base?.decision === 'stop') return result(base);
+
+      const records = history ?? checkinList().filter(r => r && r.date !== todayStr);
+      const yesterday = new Date(Date.parse(todayStr) - day).toISOString().slice(0, 10);
+      const prev = records.find(r => r.date === yesterday)?.signals;
+      const consecutive = CHECKIN_RULES.find(r => r.signal === 'consecutive');
+      const threshold = consecutive.value;
+      const windowDays = CHECKIN_RULES.find(r => r.signal === 'runPain').withinDays;
+      const repeated = prev && (
+        (signals.morningPain >= threshold && prev.morningPain >= threshold) ||
+        (validRunPain(signals, todayStr, windowDays) >= threshold && validRunPain(prev, yesterday, windowDays) >= threshold)
+      );
+      if (base) {
+        const decision = result(base);
+        if (repeated) decision.reason += '；' + consecutive.reason;
+        return decision;
+      }
+      if (repeated) return result(consecutive);
+
+      // 只有所有已填信号和连续两日规则都未命中，才判断缺项。
+      const missing = missingCheckinSignals(signals);
+      if (missing.length) return { decision: 'unknown', ruleId: '', reason: '缺：' + missing.join('、'), action: '', missing };
+      return { decision: 'plan', ruleId: '', reason: '四信号未触发降级/停跑 → 按计划执行', action: '', missing: [] };
+    }
+
+    function checkinList() {
+      try {
+        const v = JSON.parse(localStorage.getItem('marathon_checkins') || '[]');
+        return Array.isArray(v) ? v : [];
+      } catch (e) { return []; }
+    }
+
+    function getTodayCheckin() {
+      const date = getDateStr();
+      return checkinList().find(r => r?.date === date) || null;
+    }
+
+    function readCheckinForm() {
+      const value = id => document.getElementById(id).value;
+      return {
+        morningPain: value('ckMorning'), nightPain: value('ckNight'),
+        runPain: value('ckRunPain'), runPainDate: value('ckRunPainDate'),
+        focusPart: value('ckFocusPart'), focusPain: value('ckFocusPain')
+      };
+    }
+
+    function saveCheckin(signals = readCheckinForm()) {
+      const date = getDateStr();
+      const history = checkinList().filter(r => typeof r?.date === 'string' && r.date !== date);
+      const score = v => v == null || v === '' ? null : Number(v);
+      const values = {
+        morningPain: score(signals.morningPain), nightPain: signals.nightPain || null,
+        runPain: score(signals.runPain), runPainDate: signals.runPainDate || '',
+        focusPart: signals.focusPart || '无', focusPain: score(signals.focusPain)
+      };
+      const record = {
+        date, signals: values, ...computeCheckinDecision(values, history, date),
+        ruleVersion: CHECKIN_RULES_VERSION, savedAt: new Date().toISOString()
+      };
+      history.push(record);
+      history.sort((a, b) => a.date.localeCompare(b.date));
+      saveToStorage('checkins', history);
+      renderCheckinCard();
+      renderTodayPlanCard(date);
+      return record;
+    }
+
+    function updateCheckinHint() {
+      const missing = missingCheckinSignals(readCheckinForm());
+      const hint = document.getElementById('checkinHint');
+      hint.textContent = missing.length ? '缺：' + missing.join('、') : '';
+      hint.style.display = missing.length ? 'block' : 'none';
+    }
+
+    function renderCheckinCard(editing = false) {
+      const date = getDateStr();
+      const records = checkinList().filter(r => typeof r?.date === 'string');
+      const record = records.find(r => r.date === date);
+      const showForm = !record || editing;
+      const badge = document.getElementById('checkinBadge');
+      const labels = { unknown: '⚪ 未判', plan: '🟢 按计划', downgrade: '🟡 降级', stop: '🔴 停跑' };
+      const state = typeof record?.decision === 'string' && Object.prototype.hasOwnProperty.call(labels, record.decision)
+        ? record.decision : 'unknown';
+      badge.textContent = labels[state];
+      badge.className = 'ck-badge ' + esc(state);
+      document.getElementById('checkinForm').style.display = showForm ? 'grid' : 'none';
+      document.getElementById('checkinResult').style.display = showForm ? 'none' : 'block';
+      if (showForm) {
+        const previous = records.filter(r => r.date < date).pop();
+        const s = record?.signals || { focusPart: previous?.signals?.focusPart };
+        document.getElementById('ckMorning').value = esc(s.morningPain);
+        document.getElementById('ckNight').value = esc(s.nightPain);
+        document.getElementById('ckRunPain').value = esc(s.runPain);
+        document.getElementById('ckRunPainDate').value = esc(s.runPainDate);
+        document.getElementById('ckFocusPart').value = esc(s.focusPart || '无');
+        document.getElementById('ckFocusPain').value = esc(s.focusPain);
+        updateCheckinHint();
+        return;
+      }
+      document.getElementById('checkinReason').textContent = typeof record.reason === 'string' ? record.reason : '';
+      const action = document.getElementById('checkinAction');
+      const warn = state === 'stop' || state === 'downgrade';
+      action.className = 'ck-action ' + esc(state);
+      action.textContent = warn && typeof record.action === 'string' ? record.action : '';
+      action.style.display = warn ? 'block' : 'none';
+    }
+
+    function renderTodayPlanCard(date) {
+      const card = document.getElementById('todayPlanCard');
+      const p = getPlanForDate(date);
+      const record = getTodayCheckin();
+      const state = record?.decision;
+      const plan = p ? '<div class="plan-pre">' + esc(p.raw) + '</div>'
+        : '<div class="ck-muted">本周无课表 · 去「计划」标签导入</div>';
+      const action = state === 'stop' || state === 'downgrade'
+        ? '<div class="ck-action ' + esc(state) + '">' + (state === 'stop' ? '🔴 ' : '🟡 ') + esc(record.action) + '</div>' : '';
+      card.innerHTML = '<div class="card-title">今日安排</div>' + plan + action;
+      card.style.display = 'block';
+    }
+
+    // 到账卡始终取今天，补记其他日期时不切换主课。
+    function todayRunSummary(date) {
+      // 保留非主课的原始字段和类型，保存感受时不回写 normalizeRecord 的结果。
+      const records = JSON.parse(localStorage.getItem(STORAGE_KEYS.training) || '[]');
+      const dayList = records.filter(t => t.date === date);
+      const runs = dayList.filter(isRunRecord);
+      const main = runs.reduce((best, t) => !best || runKmOf(t) > runKmOf(best) ? t : best, null);
+      return { records, dayList, runs, main };
+    }
+
+    function selectArrivalFeeling(selected) {
+      document.querySelectorAll('#arrivalCard .ck-choice').forEach(button => {
+        const active = button === selected;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+    }
+
+    function renderArrivalCard() {
+      const date = getDateStr();
+      const card = document.getElementById('arrivalCard');
+      const { dayList, main } = todayRunSummary(date);
+      card.style.display = main ? 'block' : 'none';
+      if (!main || card.dataset.date !== date) {
+        document.getElementById('arrivalNote').value = '';
+        selectArrivalFeeling(null);
+        card.dataset.date = esc(date);
+      }
+      if (!main) return;
+      const total = sumRunKm(dayList);
+      const distance = num(main.distance);
+      const duration = num(main.duration);
+      const pace = mPaceStr(num(main.pace) || (distance && duration / distance)) || '—';
+      document.getElementById('arrivalTotal').textContent = '合计 ' + total.toFixed(2) + ' km';
+      const mainKm = runKmOf(main);
+      const extraKm = mainKm - distance;
+      document.getElementById('arrivalMain').textContent =
+        '主课 ' + main.type + ' ' + distance.toFixed(2) + ' km' +
+        (extraKm > 0.005 ? '（含热身/额外 ' + extraKm.toFixed(2) + ' km）' : '') +
+        ' · ' + (duration || '—') + ' min · ' + pace + ' /km';
+      document.getElementById('arrivalOther').textContent = '其他跑量 ' + (total - runKmOf(main)).toFixed(2) + ' km';
+      let dayNotes;
+      try { dayNotes = JSON.parse(localStorage.getItem('marathon_day_notes') || '{}'); }
+      catch (e) { dayNotes = {}; }
+      const note = dayNotes?.[date];
+      const labels = { 1: '很轻松', 3: '适中', 4: '较累', 5: '很累' };
+      const feeling = main.rpe == null ? '' : labels[main.rpe] || 'RPE ' + main.rpe + '/5';
+      const saved = [feeling, note].filter(Boolean).join(' · ');
+      document.getElementById('arrivalSaved').textContent = saved ? '已保存 · ' + saved : '';
+    }
+
+    function applyDayFeeling(rpe, note) {
+      const date = getDateStr();
+      const { records, runs, main } = todayRunSummary(date);
+      if (!main) return null;
+      if (rpe != null) main.rpe = rpe;
+      const text = (note || '').trim();
+      const oldUser = main.userNotes ? String(main.userNotes) : '';
+      if (text) {
+        main.userNotes = text;
+        let dayNotes;
+        try { dayNotes = JSON.parse(localStorage.getItem('marathon_day_notes') || '{}'); }
+        catch (e) { dayNotes = {}; }
+        if (!dayNotes || typeof dayNotes !== 'object' || Array.isArray(dayNotes)) dayNotes = {};
+        dayNotes[date] = text;
+        localStorage.setItem('marathon_day_notes', JSON.stringify(dayNotes));
+      }
+      if (runs.length === 1 && text) {
+        let lines = String(main.notes || '').split('\n');
+        if (oldUser && oldUser !== text) {
+          const oldLines = oldUser.trim().split('\n').map(l => l.trim()).filter(Boolean);
+          if (oldLines.length) {
+            const nonEmpty = [];
+            lines.forEach((l, i) => { if (l.trim() !== '') nonEmpty.push(i); });
+            const starts = [];
+            for (let k = 0; k + oldLines.length <= nonEmpty.length; k++) {
+              if (oldLines.every((o, j) => lines[nonEmpty[k + j]].trim() === o)) starts.push(k);
+            }
+            const drop = new Set();
+            starts.forEach(k => { for (let j = 0; j < oldLines.length; j++) drop.add(nonEmpty[k + j]); });
+            lines = lines.filter((_, i) => !drop.has(i));
+          }
+        }
+        const base = lines.join('\n').replace(/\n{2,}/g, '\n').trim();
+        const merged = base.includes(text) ? base : (base ? base + '\n' + text : text);
+        main.notes = merged;
+      }
+      saveToStorage('training', records);
+      return main;
+    }
+
+    function saveArrivalFeeling() {
+      const selected = document.querySelector('#arrivalCard .ck-choice.active');
+      const input = document.getElementById('arrivalNote');
+      const main = applyDayFeeling(selected ? Number(selected.value) : null, input.value);
+      if (main) {
+        input.value = '';
+        selectArrivalFeeling(null);
+        showToast('感受已保存', 'success');
+      }
+      renderArrivalCard();
     }
 
     // Save All Records
@@ -3021,6 +3385,7 @@
       if (dgEl) dgEl.textContent = digest.length ? digest.join('\n') : '今天还没有记录——从上传手表截图或粘贴文字开始';
 
       generateDailyAnalysis(todayTraining, todayRecovery, todayBody);
+      renderArrivalCard();
     }
 
     // Generate Daily Analysis
@@ -4231,7 +4596,7 @@
     }
 
     // 记录页顶部：当日课表 + 注意事项 + 按课表预填
-    function renderDayPlan(date) {
+    function renderDayPlan(date, skipPrefill) {
       const card = document.getElementById('dayPlanCard');
       const p = getPlanForDate(date);
       if (!p) { card.style.display = 'none'; return; }
@@ -4271,7 +4636,7 @@
       tipEl.style.display = tip ? 'block' : 'none';
       // 当天尚无记录：按课表预填类型/距离/时长，记录 = 对照计划写执行
       const hasRecord = loadFromStorage('training').some(x => x.date === date);
-      if (!hasRecord) {
+      if (!hasRecord && !skipPrefill) {
         const targets = parsePlanTargets(p.raw);
         if (p.type && !document.getElementById('trainingType').value) {
           document.getElementById('trainingType').value = p.type;
@@ -4429,6 +4794,7 @@
       saveToStorage('plan', weekPlan);
       closePlanModal();
       loadWeekPlan();
+      renderTodayPlanCard(getDateStr());
       showToast('训练计划已导入', 'success');
     }
 
@@ -4500,10 +4866,11 @@
     function exportAllData() {
       const keys = ['marathon_training_records', 'marathon_injury_records', 'marathon_recovery_records',
         'marathon_mental_records', 'marathon_diet_records', 'marathon_body_records', 'marathon_goals',
-        'marathon_week_plan', 'marathon_plan_history', 'marathon_decoupling_records', 'marathon_weekly_reports', 'marathon_plan_done', 'marathon_day_notes', 'marathon_week_overrides'];
+        'marathon_week_plan', 'marathon_plan_history', 'marathon_decoupling_records', 'marathon_weekly_reports', 'marathon_plan_done', 'marathon_day_notes', 'marathon_week_overrides',
+        'marathon_checkins'];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.27.1', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.28.0', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -5851,7 +6218,9 @@
         const totExtraRun = dayRecs.reduce((s, t) => s + num(t.extraRunKm), 0);
         const hrRecs = dayRecs.filter(t => t.hr);
         const hrAvg = hrRecs.length ? Math.round(hrRecs.reduce((s, t) => s + t.hr, 0) / hrRecs.length) : null;
-        const dayNotesAll = JSON.parse(localStorage.getItem('marathon_day_notes') || '{}');
+        let dayNotesAll = {};
+        try { dayNotesAll = JSON.parse(localStorage.getItem('marathon_day_notes') || '{}'); } catch (e) { dayNotesAll = {}; }
+        if (!dayNotesAll || typeof dayNotesAll !== 'object' || Array.isArray(dayNotesAll)) dayNotesAll = {};
         const notesJoin = dayRecs.length === 1
           ? (dayRecs[0].notes || '')
           : (dayNotesAll[d] || dayRecs.map(t => t.notes).filter(Boolean).join('\n'));
