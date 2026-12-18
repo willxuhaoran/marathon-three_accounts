@@ -1518,6 +1518,20 @@
     .dg-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-size:13px}
     .dg-text{margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:12.5px;line-height:1.7;color:var(--text)}
     .dg-copy{font-size:11.5px;padding:4px 10px}
+    .sync-row { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+    #syncCard, #oneLineCard, #syncGuideModal { font-size:14px; overflow-wrap:anywhere; }
+    #syncCard .card-header, #oneLineCard .card-header { margin-bottom:10px; flex-wrap:wrap; gap:6px; }
+    #syncBody .ck-muted { flex:1 1 190px; }
+    #syncGuideModal a, #oneLinePreview strong { color:var(--primary); }
+    #syncGuideModal label { display:block; margin:8px 0; cursor:pointer; }
+    #syncGuideModal input[type=radio] { accent-color:var(--primary); }
+    #syncGuideModal ol { margin:12px 0; padding-left:22px; }
+    #syncGuideModal li { padding:4px 0; }
+    #syncGuideError { color:#FCA5A5; margin-top:8px; }
+    #oneLineCard .ck-muted { font-size:12px; }
+    #oneLineInput, #syncKeyInput { flex:1; min-width:0; font-size:16px; }
+    #oneLinePreview { line-height:1.8; }
+    #oneLinePreview .ck-choice { flex:none; padding:8px 16px; }
   </style>
 </head>
 <body>
@@ -1531,7 +1545,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.31.0</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.32.0</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -1624,6 +1638,19 @@
           </div>
         </div>
 
+        <div class="card" id="oneLineCard">
+          <div class="card-header">
+            <span class="card-title">💬 一句话</span>
+            <span class="ck-muted">晨检 / 身体 / 伤情 / 训练，说什么都能记</span>
+          </div>
+          <div style="display:flex;gap:8px">
+            <input class="form-input" id="oneLineInput" aria-label="一句话记录" placeholder="例：晨起2 夜里没痛 跑中0 左踝1" enterkeyhint="done"
+              oninput="oneLineCancel()" onkeydown="if(event.key==='Enter' && !event.isComposing){event.preventDefault();oneLineSubmit();}">
+            <button class="dc-btn" onclick="oneLineSubmit()">记</button>
+          </div>
+          <div class="dg-block" id="oneLinePreview" aria-live="polite" style="display:none;margin-top:10px"></div>
+        </div>
+
         <div class="card" id="todayPlanCard"></div>
 
         <div class="card" id="arrivalCard" style="display:none">
@@ -1643,6 +1670,14 @@
           </div>
           <input class="form-input ck-note" type="text" id="arrivalNote" aria-label="跑步感受" placeholder="一句话，比如：第四圈有点沉，最后还有余力">
           <div class="ck-actions"><button class="btn btn-primary" onclick="saveArrivalFeeling()">保存感受</button></div>
+        </div>
+
+        <div class="card" id="syncCard">
+          <div class="card-header">
+            <span class="card-title">⌚ 手表</span>
+            <span class="ck-badge" id="syncBadge" aria-live="polite"></span>
+          </div>
+          <div class="sync-row" id="syncBody"></div>
         </div>
 
         <div class="card" id="digestCard">
@@ -2380,6 +2415,38 @@
       <span id="toastMessage">保存成功</span>
     </div>
 
+    <div class="modal-overlay" id="syncGuideModal" role="dialog" aria-modal="true" aria-labelledby="syncGuideTitle"
+      onkeydown="if(event.key==='Escape')closeSyncGuide()">
+      <div class="modal">
+        <div class="modal-header">
+          <span class="modal-title" id="syncGuideTitle">连接手表</span>
+          <button class="modal-close" aria-label="关闭" onclick="closeSyncGuide()">✕</button>
+        </div>
+        <div class="modal-body">
+          <b>你的手表账号是？</b>
+          <label><input type="radio" name="syncAccount" id="syncDirect" checked onchange="showSyncSteps('direct')"> COROS / 佳明国际版 / Garmin 全球账号</label>
+          <label><input type="radio" name="syncAccount" onchange="showSyncSteps('cn')"> 佳明国行（connect.garmin.cn）</label>
+          <div class="dg-block" id="syncChina" hidden>
+            国行账号无法直连 Intervals.icu。请先注册佳明 Personal API Token，在 Mac mini 上运行一次
+            <code>tools/watch_sync/install.command</code> 安装转存任务。Mac 会每天把活动转存到 Intervals.icu。
+            <div class="ck-actions"><button class="dc-btn" onclick="showSyncSteps('installed')">我已装好，继续</button></div>
+          </div>
+          <div id="syncSteps">
+            <ol>
+              <li id="syncPair">免费注册 <a href="https://intervals.icu" target="_blank" rel="noopener">Intervals.icu</a>，在 Settings → <b>Connections</b> 绑定手表账号。</li>
+              <li>打开 <a href="https://intervals.icu/settings" target="_blank" rel="noopener">Settings</a> → <b>Developer</b>，复制 API Key。</li>
+              <li>粘贴到下方，点「测试连接」查看最近 14 天的<a href="https://intervals.icu/activities" target="_blank" rel="noopener">活动</a>数量。</li>
+            </ol>
+            <div class="sync-row">
+              <input class="form-input" type="password" id="syncKeyInput" placeholder="粘贴 API Key" aria-label="API Key" autocomplete="off">
+              <button class="dc-btn" onclick="saveIntervalsKey(true)">测试连接</button>
+            </div>
+            <div id="syncGuideError" role="alert"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Goal Modal -->
     <div class="modal-overlay" id="goalModal">
       <div class="modal">
@@ -2392,8 +2459,9 @@
         <div class="modal-body">
           <div class="form-group">
             <label class="form-label">目标类型</label>
-            <select class="form-input" id="goalType">
+            <select class="form-input" id="goalType" onchange="toggleGoalInputs()">
               <option value="月跑量">月跑量 (km)</option>
+              <option value="全马成绩">全马成绩 (时:分:秒)</option>
               <option value="体重">体重目标 (kg)</option>
               <option value="比赛配速">比赛配速 (min/km)</option>
               <option value="连续训练">连续训练天数</option>
@@ -2402,10 +2470,12 @@
           <div class="form-group">
             <label class="form-label">目标值</label>
             <input type="number" class="form-input" id="goalTarget" placeholder="200" step="0.1" min="0">
+            <input type="text" inputmode="numeric" class="form-input" id="goalTargetTime" placeholder="3:30:00" aria-label="全马目标成绩" hidden>
           </div>
           <div class="form-group">
             <label class="form-label">当前值</label>
             <input type="number" class="form-input" id="goalCurrent" placeholder="0" step="0.1" min="0">
+            <input type="text" inputmode="numeric" class="form-input" id="goalCurrentTime" placeholder="3:42:10（还没跑过可留空）" aria-label="全马当前成绩" hidden>
           </div>
           <div class="form-group">
             <label class="form-label">截止日期</label>
@@ -2596,6 +2666,7 @@
       goals: 'marathon_goals',
       plan: 'marathon_week_plan',
       checkins: 'marathon_checkins',
+      syncStatus: 'marathon_sync_status',
       weeklySettings: 'marathon_weekly_settings'
     };
 
@@ -2647,6 +2718,7 @@
       renderDayPlan(getDateStr(), true);
       renderArrivalCard();
       renderDigestCard();
+      renderSyncCard();
       loadGoals();
       loadRecords();
       renderAnalysis();
@@ -3095,6 +3167,219 @@
     }
 
     // Save All Records
+    // 一句话只解析和预览；确认后再复用各类记录的存储格式。
+    const oneLineParts = ['右膝','左膝','膝盖','右踝','左踝','脚踝','踝','耻骨','跟腱','足底','髋','臀中肌','臀','腰','小腿','胫骨','大腿','内收肌','腘绳肌'];
+    // 正则从左到右找部位，同一个起点先匹配长词（臀中肌优先于臀）。
+    const partNames = oneLineParts.slice().sort((a, b) => b.length - a.length).join('|');
+    const partMarker = new RegExp('(' + partNames + ')');
+    const nightMarker = /夜[里间]?(?:没有|没|不|无)?痛/;
+    const signalEnd = new RegExp('[，,。；;、！？!?｜|\\n]|\\.(?!\\d)|晨起|跑中|体重|睡|静息|HRV|' + nightMarker.source, 'i');
+    const scoreEnd = new RegExp(signalEnd.source + '|' + partNames, 'i');
+
+    function parseCheckinText(t) {
+      const night = t.match(nightMarker);
+      const parts = t.split(partMarker);
+      // 无晨检关键词时仅接受多部位简写，可省略分值，不吸收带痛词的伤情描述。
+      const shorthand = parts.length >= 5 && !parts[0].trim() &&
+        parts.slice(2).every((s, i) => i % 2 === 1 || /^(?:[0-5]|还好)?\s*[，,、]?$/.test(s.trim()));
+      if (!night && !/晨起|跑中|信号|晨检/.test(t) && !shorthand) return null;
+      // 只考察本段首个数字，单位或小数不合格时不能退到第二位数字。
+      function readScore(segment, limit) {
+        const rest = segment.split(scoreEnd, 1)[0];
+        const i = rest.search(/\d/);
+        if (i < 0 || i > limit) return null;
+        const tail = rest.slice(i + 1).trimStart();
+        if (/^(?:[\d.]|公里|千米|km|分钟|小时|次|天|周|组|个)/i.test(tail)) return null;
+        return Number(rest[i]);
+      }
+      function scoreAfter(label, limit) {
+        for (const segment of t.split(label).slice(1)) {
+          const score = readScore(segment, limit);
+          if (score !== null) return score;
+        }
+        return null;
+      }
+      let nightPain = null;
+      if (night) {
+        const after = t.slice(night.index + night[0].length).split(scoreEnd, 1)[0].trimStart();
+        const score = readScore(after, 3);
+        const before = t.slice(0, night.index);
+        // 仅明确否认或已消失才算无。「减轻」「没有加重」仍有夜痛。
+        const denied = /[没不无]/.test(night[0]) || /(?:没有|没|无)\s*$/.test(before) ||
+          /^[：:]?\s*(?:已经|已|都)?(?:完全)?(?:消失|好了|没了|不痛|(?:无|否|没有(?:了|过)?)\s*$)/.test(after);
+        nightPain = score !== null ? (score === 0 ? '无' : '有') : (denied ? '无' : '有');
+      }
+      const morningPain = scoreAfter('晨起', 6), runPain = scoreAfter('跑中', 8);
+      // 每个部位只读自己的分。0 优于缺分，同分保留先出现者。
+      let focusPart = parts[1] || '无', focusPain = null;
+      for (let i = 1; i < parts.length; i += 2) {
+        const score = readScore(parts[i + 1], 8);
+        if (score !== null && score <= 5 && (focusPain === null || score > focusPain)) {
+          focusPart = parts[i];
+          focusPain = score;
+        }
+      }
+      if (!shorthand && [morningPain, nightPain, runPain, focusPain].every(v => v === null)) return null;
+      return { morningPain, nightPain, runPain, runPainDate: runPain === null ? '' : getDateStr(), focusPart, focusPain };
+    }
+
+    function parseBodyText(t) {
+      const r = {};
+      let m = t.match(/体重[^\d-]{0,3}(\d+(?:\.\d+)?)/);
+      if (m && +m[1] >= 30 && +m[1] <= 150) r.weight = +m[1];
+      // 按午睡词分段，段内无论夹多少修饰词，都优先从明确的夜间提示开始找睡眠。
+      const sleep = /(?:睡眠|睡了?)[^\d-]{0,6}(\d+(?:\.\d+)?)\s*(?:小时|h|个小时)/i;
+      const [beforeNap, ...naps] = t.split(/午睡|午觉|补觉|小憩|眯/);
+      m = beforeNap.match(sleep);
+      for (const nap of naps) {
+        if (m) break;
+        const night = nap.search(/昨晚|今晚|晚上|晚间|昨夜|夜里|夜间/);
+        if (night >= 0) m = nap.slice(night).match(sleep);
+        if (m) break;
+        // 也保留「小憩后睡了」「午睡1小时，睡了」和下一句中的独立记录。
+        const end = nap.match(/^\s*(?:之|以|过)?后(?!来|面)|(?:小时|分钟|\d\s*h)(?=[\s，,、]*睡)|[。；;！？!?\n]/i);
+        if (end) m = nap.slice(end.index + end[0].length).match(sleep);
+      }
+      if (m && +m[1] > 0 && +m[1] <= 16) r.sleepHours = +m[1];
+      m = t.match(/静息心率[^\d-]{0,4}(\d+)/);
+      if (m && +m[1] >= 30 && +m[1] <= 120) r.restingHR = +m[1];
+      m = t.match(/HRV[^\d-]{0,4}(\d+)/i);
+      if (m && +m[1] >= 5 && +m[1] <= 300) r.hrv = +m[1];
+      return Object.keys(r).length ? r : null;
+    }
+
+    function parseInjuryText(t) {
+      // split 保留每次出现的部位，奇数项是部位，紧接着的一项才是它的描述。
+      const parts = t.split(partMarker);
+      for (let i = 1; i < parts.length; i += 2) {
+        const local = parts[i + 1].split(signalEnd, 1)[0].trim();
+        // 仅清除被否定的症状，保留「不痛但还有点肿」中的肿。先保护「不舒服」。
+        const symptoms = local.replace(/不舒服/g, '难受')
+          .replace(/(?:没有|没|无|未|不再?)(?:太|怎么|再|明显)?(?:疼痛?|点?痛|紧|酸|肿|难受|怪|发炎|不适)/g, '');
+        if (/^.{0,3}(?:没事|好了|恢复|正常|舒服)/.test(symptoms)) continue;
+        if (!/疼|痛|紧|酸(?!奶)|不适|发炎|肿|难受|怪(?!不得)/.test(symptoms)) continue;
+        const m = local.match(/(?:^|[^\d.])(\d)\s*分(?!钟)/);
+        return { bodyPart: parts[i], severity: m ? Number(m[1]) : 2, note: t.slice(0, 120) };
+      }
+      return null;
+    }
+
+    function classifyText(text) {
+      const t = String(text || '').trim();
+      if (!t) return null;
+      const matches = [];
+      for (const [kind, parse] of [['checkin', parseCheckinText], ['body', parseBodyText], ['injury', parseInjuryText]]) {
+        const data = parse(t);
+        if (data) matches.push({ kind, data });
+      }
+      const tr = parseSmartText(t);
+      if (tr && (num(tr.distance) > 0 || num(tr.duration) > 0)) matches.push({ kind: 'training', data: tr });
+      const primary = matches.shift() || { kind: 'notes', data: { text: t.slice(0, 300) } };
+      if (matches.length) primary.others = matches;
+      return { ...primary, text: t };
+    }
+
+    function saveBodyQuick(data) {
+      const date = getDateStr();
+      function mergeToday(key, fields, defaults = {}) {
+        const present = fields.filter(k => data[k] != null);
+        if (!present.length) return;
+        const rows = loadFromStorage(key);
+        let row = rows.find(r => r.date === date);
+        if (!row) { row = { id: generateId(), date, ...defaults }; rows.push(row); }
+        present.forEach(k => { row[k] = data[k]; });
+        saveToStorage(key, rows);
+      }
+      mergeToday('recovery', ['sleepHours', 'restingHR', 'hrv'], { fatigue: null, sleepQuality: null });
+      mergeToday('body', ['weight']);
+    }
+
+    function saveInjuryQuick({ bodyPart, severity, note }) {
+      const rows = loadFromStorage('injury');
+      rows.push({ id: generateId(), date: getDateStr(), bodyPart, severity, symptom: note, treatment: '', notes: note });
+      saveToStorage('injury', rows);
+    }
+
+    let pendingOneLine = null;
+    function oneLineCancel(edit = false) {
+      pendingOneLine = null;
+      const preview = document.getElementById('oneLinePreview');
+      preview.style.display = 'none';
+      preview.textContent = '';
+      if (edit) document.getElementById('oneLineInput').focus();
+    }
+
+    function oneLineDetail({ kind, data: d }, compact = false) {
+      let detail;
+      if (kind === 'checkin') {
+        detail = ['晨起 ' + (d.morningPain ?? '缺'), '夜痛 ' + (d.nightPain ?? '缺'),
+          '跑中峰值 ' + (d.runPain == null ? '缺' : d.runPain + '（今天）'),
+          (d.focusPart === '无' ? '重点部位：无' : d.focusPart + ' ' + (d.focusPain ?? '缺'))].join(' · ');
+      } else if (kind === 'body') {
+        detail = [['weight', '体重', 'kg'], ['sleepHours', '睡眠', 'h'], ['restingHR', '静息', ''], ['hrv', 'HRV', '']]
+          .filter(([k]) => d[k] != null).map(([k, label, unit]) => label + ' ' + d[k] + unit).join(' · ');
+      } else if (kind === 'injury') {
+        detail = d.bodyPart + ' ' + d.severity + '/5' + (compact ? '（伤情）' : ' · ' + d.note);
+      } else if (kind === 'training') {
+        detail = [d.type, d.distance && d.distance + 'km', d.duration && d.duration + 'min', d.hr && 'HR' + d.hr].filter(Boolean).join(' · ');
+      } else {
+        detail = '记为今日备注：' + d.text;
+      }
+      return detail;
+    }
+
+    function oneLineSubmit() {
+      const item = classifyText(document.getElementById('oneLineInput').value);
+      if (!item) { oneLineCancel(); return; }
+      const { kind, others = [] } = item;
+      const preview = document.getElementById('oneLinePreview');
+      if (kind === 'checkin' && /^(昨天|昨日|前天)/.test(item.text)) {
+        pendingOneLine = null;
+        preview.textContent = '一句话只记今天，补昨天请用晨检卡';
+        preview.style.display = 'block';
+        return;
+      }
+      const titles = { checkin: '我理解为晨检', body: '我理解为身体记录', injury: '我理解为伤情',
+        training: '今日训练草稿 · 去训练页核对后保存', notes: '没认出具体字段，将记为备注' };
+      const detail = oneLineDetail(item);
+      const extra = others.map(other => oneLineDetail(other, true)).join('、');
+      pendingOneLine = item;
+      const replaces = (kind === 'checkin' && getTodayCheckin()) || (kind === 'notes' && weeklyNotesText([], getDateStr()));
+      preview.innerHTML = '<strong>' + esc(titles[kind]) + '</strong><div>' + esc(detail) + '</div>' +
+        (extra ? '<div class="dc-warn">还识别到但未记录：' + esc(extra) + '。请分开再记一次。</div>' : '') +
+        (replaces ? '<div class="dc-warn">确认后将覆盖今天已有的' + (kind === 'checkin' ? '晨检' : '备注') + '</div>' : '') +
+        '<div class="ck-actions"><button class="dc-btn" onclick="oneLineConfirm()">确认</button>' +
+        '<button class="ck-choice" onclick="oneLineCancel(true)">改</button>' +
+        '<button class="ck-choice" onclick="oneLineCancel()">取消</button></div>';
+      preview.style.display = 'block';
+    }
+
+    async function oneLineConfirm() {
+      const input = document.getElementById('oneLineInput');
+      if (!pendingOneLine || input.value.trim() !== pendingOneLine.text) { oneLineCancel(); return; }
+      const { kind, data } = pendingOneLine;
+      if (kind === 'checkin') saveCheckin(data);
+      else if (kind === 'body') saveBodyQuick(data);
+      else if (kind === 'injury') saveInjuryQuick(data);
+      else if (kind === 'training') {
+        // focusDay 切换日期时会清表，先定位今天，再回填草稿。
+        focusDay(getDateStr());
+        delete data.date;
+        parseAndFillResult(data);
+      } else {
+        let notes;
+        try { notes = JSON.parse(localStorage.getItem('marathon_day_notes')); } catch (e) { notes = {}; }
+        if (!notes || typeof notes !== 'object' || Array.isArray(notes)) notes = {};
+        notes[getDateStr()] = data.text;
+        localStorage.setItem('marathon_day_notes', JSON.stringify(notes));
+      }
+      input.value = '';
+      oneLineCancel();
+      if (kind !== 'training') showToast('已记录', 'success');
+      loadTodayData();
+      renderDigestCard();
+    }
+
     function saveAllRecords() {
       const today = getRecordDate();
 
@@ -3381,7 +3666,7 @@
 
       const recoveries = loadFromStorage('recovery');
       const todayRecovery = recoveries.find(r => r.date === today);
-      document.getElementById('todayFatigue').textContent = todayRecovery ? todayRecovery.fatigue : '-';
+      document.getElementById('todayFatigue').textContent = todayRecovery && todayRecovery.fatigue != null ? todayRecovery.fatigue : '-';
       document.getElementById('todaySleep').textContent = todayRecovery ? (todayRecovery.sleepHours || '-') : '-';
 
       const bodies = loadFromStorage('body');
@@ -3435,6 +3720,7 @@
       generateDailyAnalysis(todayTraining, todayRecovery, todayBody);
       renderArrivalCard();
       renderDigestCard();
+      renderSyncCard();
     }
 
     // Generate Daily Analysis
@@ -3805,6 +4091,35 @@
     }
 
     // Goals
+    function raceTimeToSec(text, { marathon = false } = {}) {
+      const t = String(text || '').trim().replace(/：/g, ':');
+      const hms = t.match(/^(\d{1,2}):([0-5]\d):([0-5]\d)$/);
+      if (hms) return +hms[1] * 3600 + +hms[2] * 60 + +hms[3];
+      const ms = t.match(/^(\d{1,3}):([0-5]\d)$/);
+      if (ms) {
+        const value = +ms[1] * 60 + +ms[2];
+        return marathon && +ms[1] < 24 ? value * 60 : value;
+      }
+      const hm = t.match(/^(\d{1,2})\s*小时\s*([0-5]?\d)\s*分$/);
+      return hm ? +hm[1] * 3600 + +hm[2] * 60 : null;
+    }
+
+    function formatRaceTime(seconds, gap = false) {
+      const s = Math.max(0, Math.round(num(seconds)));
+      const pad = n => String(n).padStart(2, '0');
+      const minutes = Math.floor(s / 60);
+      const prefix = gap ? minutes : Math.floor(minutes / 60) + ':' + pad(minutes % 60);
+      return prefix + ':' + pad(s % 60);
+    }
+
+    function toggleGoalInputs() {
+      const race = document.getElementById('goalType').value === '全马成绩';
+      for (const id of ['goalTarget', 'goalCurrent']) {
+        document.getElementById(id).hidden = race;
+        document.getElementById(id + 'Time').hidden = !race;
+      }
+    }
+
     function loadGoals() {
       const goals = loadFromStorage('goals');
       const container = document.getElementById('goalsList');
@@ -3821,8 +4136,14 @@
       }
 
       container.innerHTML = goals.filter(g => !g.completed).map(goal => {
-        const percentage = Math.min(100, Math.round((goal.current / goal.target) * 100));
-        const remaining = Math.max(0, (goal.target - goal.current)).toFixed(1);
+        const race = goal.type === '全马成绩';
+        const current = num(goal.current), target = num(goal.target);
+        const percentage = race
+          ? (current <= 0 ? 0 : Math.max(0, Math.min(100, Math.round(target / current * 100))))
+          : Math.min(100, Math.round((goal.current / goal.target) * 100));
+        const remaining = race
+          ? (current <= 0 ? '待首跑' : current <= target ? '已达标 ✓' : '差 ' + formatRaceTime(current - target, true))
+          : Math.max(0, goal.target - goal.current).toFixed(1) + ' 剩余';
         const daysLeft = Math.ceil((new Date(goal.deadline) - new Date()) / (1000 * 60 * 60 * 24));
         const circumference = 2 * Math.PI * 40;
         const offset = circumference - (percentage / 100) * circumference;
@@ -3843,16 +4164,16 @@
               </svg>
               <div class="center-text">
                 <div class="percentage">${percentage}%</div>
-                <div class="remaining">${remaining} 剩余</div>
+                <div class="remaining">${esc(remaining)}</div>
               </div>
             </div>
             <div class="goal-values">
               <div class="goal-value">
-                <div class="value">${esc(goal.current)}</div>
+                <div class="value">${esc(race ? (current > 0 ? formatRaceTime(current) : '—') : goal.current)}</div>
                 <div class="label">当前</div>
               </div>
               <div class="goal-value">
-                <div class="value">${esc(goal.target)}</div>
+                <div class="value">${esc(race ? formatRaceTime(target) : goal.target)}</div>
                 <div class="label">目标</div>
               </div>
             </div>
@@ -3863,6 +4184,7 @@
 
     function getGoalTitle(goal) {
       switch (goal.type) {
+        case '全马成绩': return '全马跑进 ' + (goal.targetText || formatRaceTime(goal.target));
         case '月跑量': return `${goal.target}公里月跑量`;
         case '体重': return `体重降至${goal.target}kg`;
         case '比赛配速': return `配速达到${goal.target}/km`;
@@ -3872,6 +4194,7 @@
     }
 
     function openGoalModal() {
+      toggleGoalInputs();
       document.getElementById('goalModal').classList.add('active');
       document.getElementById('goalDeadline').value = getDateStr(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
     }
@@ -3882,8 +4205,19 @@
 
     function saveGoal() {
       const type = document.getElementById('goalType').value;
-      const target = parseFloat(document.getElementById('goalTarget').value);
-      const current = parseFloat(document.getElementById('goalCurrent').value) || 0;
+      let target, current;
+      if (type === '全马成绩') {
+        target = raceTimeToSec(document.getElementById('goalTargetTime').value, { marathon: true });
+        const currentText = document.getElementById('goalCurrentTime').value.trim();
+        current = currentText ? raceTimeToSec(currentText, { marathon: true }) : 0;
+        if (!target || current === null) {
+          showToast('时间格式不对，例：3:30:00', 'error');
+          return;
+        }
+      } else {
+        target = parseFloat(document.getElementById('goalTarget').value);
+        current = parseFloat(document.getElementById('goalCurrent').value) || 0;
+      }
       const deadline = document.getElementById('goalDeadline').value;
 
       if (!target || !deadline) {
@@ -3901,6 +4235,10 @@
         completed: false
       };
 
+      if (type === '全马成绩') {
+        goal.targetText = formatRaceTime(target);
+        goal.minLower = true;
+      }
       let goals = loadFromStorage('goals');
       goals.push(goal);
       saveToStorage('goals', goals);
@@ -4917,10 +5255,10 @@
       const keys = ['marathon_training_records', 'marathon_injury_records', 'marathon_recovery_records',
         'marathon_mental_records', 'marathon_diet_records', 'marathon_body_records', 'marathon_goals',
         'marathon_week_plan', 'marathon_plan_history', 'marathon_decoupling_records', 'marathon_weekly_reports', 'marathon_plan_done', 'marathon_day_notes', 'marathon_week_overrides',
-        'marathon_checkins', 'marathon_weekly_settings'];
+        'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.31.0', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.32.0', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -5031,22 +5369,110 @@
     }
 
     // —— Intervals.icu（COROS / 佳明 自动同步） ——
-    function getIntervalsCfg() { try { return JSON.parse(localStorage.getItem('sbz_intervals') || '{}'); } catch (e) { return {}; } }
+    function getIntervalsCfg() { try { return JSON.parse(localStorage.getItem('sbz_intervals') || '{}') || {}; } catch (e) { return {}; } }
+    function syncStatus() {
+      try {
+        const s = JSON.parse(localStorage.getItem(STORAGE_KEYS.syncStatus));
+        return s && typeof s === 'object' && !Array.isArray(s) ? s : {};
+      } catch (e) { return {}; }
+    }
+    function setSyncStatus(patch) {
+      const s = { ...syncStatus(), ...patch, at: Date.now() };
+      if (s.state !== 'error') delete s.reason;
+      saveToStorage('syncStatus', s);
+      renderSyncCard();
+    }
+    function syncStatusLabel(s = {}) {
+      if (!getIntervalsCfg().key) return { state: 'unlinked', text: '未连接手表' };
+      if (s?.state === 'error') return { state: 'error', text: '同步失败：' + (s.reason || '未知原因') };
+      if (s?.state === 'ok') return { state: 'ok', text: s.added > 0 ? '已同步 ' + s.added + ' 条' : '已是最新' };
+      return { state: 'idle', text: '已连接，等待同步' };
+    }
+    function syncRelativeTime(at) {
+      const d = new Date(at), now = new Date();
+      if (!at || isNaN(d)) return '时间未知';
+      const minutes = Math.floor((now - d) / 60000);
+      if (minutes < 1) return '刚刚';
+      if (minutes < 60) return minutes + ' 分钟前';
+      if (getDateStr(d) === getDateStr(now)) return Math.floor(minutes / 60) + ' 小时前';
+      if (getDateStr(d) === digestAddDays(getDateStr(now), -1)) return '昨天 ' + d.toTimeString().slice(0, 5);
+      return (d.getMonth() + 1) + '月' + d.getDate() + '日';
+    }
+    function renderSyncCard() {
+      const s = syncStatus(), { state, text } = syncStatusLabel(s);
+      const badge = document.getElementById('syncBadge');
+      badge.textContent = { unlinked: '⚪ 未连接', idle: '🟢 已连接', ok: '🟢 已同步', error: '🔴 同步失败' }[state];
+      badge.className = 'ck-badge ' + (state === 'error' ? 'stop' : state === 'unlinked' ? '' : 'plan');
+      badge.title = text;
+      let detail, actions = '<button class="dc-btn" onclick="autoSyncWatchData(true)">立即同步</button>';
+      if (state === 'unlinked') {
+        detail = '连接 Intervals.icu，打开应用时自动同步最近 ' + AUTO_SYNC_DAYS + ' 天的活动。';
+        actions = '<button class="dc-btn" onclick="openSyncGuide()">连接手表</button>';
+      } else if (state === 'idle') {
+        detail = '上次同步：从未 · 打开应用时自动拉取最近 ' + AUTO_SYNC_DAYS + ' 天';
+      } else if (state === 'error') {
+        detail = (s.reason || '未知原因') + ' · ' + syncRelativeTime(s.at);
+        actions = '<button class="dc-btn" onclick="autoSyncWatchData(true)">重试</button>' +
+          '<button class="ck-choice" onclick="openSyncGuide()">重新连接</button>';
+      } else {
+        detail = '上次同步：' + syncRelativeTime(s.at) + ' · 新增 ' + num(s.added) + ' 条';
+      }
+      document.getElementById('syncBody').innerHTML = '<span class="ck-muted">' + esc(detail) + '</span><div class="sync-row">' + actions + '</div>';
+    }
+    function showSyncSteps(mode) {
+      document.getElementById('syncChina').hidden = mode !== 'cn';
+      document.getElementById('syncSteps').hidden = mode === 'cn';
+      document.getElementById('syncPair').hidden = mode !== 'direct';
+      document.querySelector('#syncSteps ol').start = mode === 'installed' ? 2 : 1;
+      document.getElementById('syncGuideError').textContent = '';
+    }
+    function openSyncGuide() {
+      document.getElementById('syncDirect').checked = true;
+      showSyncSteps('direct');
+      document.getElementById('syncGuideModal').classList.add('active');
+      document.getElementById('syncDirect').focus();
+    }
+    function closeSyncGuide() {
+      document.getElementById('syncGuideModal').classList.remove('active');
+      document.getElementById('syncKeyInput').value = '';
+    }
     function toggleIntervalsSetup() {
       const box = document.getElementById('intervalsSetup');
       const cfg = getIntervalsCfg();
       if (cfg.key) document.getElementById('intervalsKey').value = cfg.key;
       box.style.display = box.style.display === 'none' ? 'block' : 'none';
     }
-    async function saveIntervalsKey() {
-      const key = (document.getElementById('intervalsKey').value || '').trim();
-      if (!key) { showToast('请粘贴 API Key', 'error'); return; }
-      localStorage.setItem('sbz_intervals', JSON.stringify({ key }));
-      const acts = await intervalsFetchRange(getDateStr(), getDateStr());
-      if (acts) {
-        showToast(`连接成功！今天有 ${acts.length} 条活动`, 'success');
-        await autoSyncWatchData(true);
+    async function testIntervalsConnection(key) {
+      key = String(key || '').trim();
+      const newest = getDateStr(), oldest = digestAddDays(newest, 1 - AUTO_SYNC_DAYS);
+      const { acts, err } = await quietIntervalsFetch(oldest, newest, key);
+      if (err) {
+        setSyncStatus({ state: 'error', reason: err });
+        return { ok: false, reason: err };
       }
+      localStorage.setItem('sbz_intervals', JSON.stringify({ key }));
+      setSyncStatus({ state: 'idle', added: 0, span: { oldest, newest } });
+      return { ok: true, count: acts.length };
+    }
+    async function saveIntervalsKey(guide = false) {
+      const input = document.getElementById(guide ? 'syncKeyInput' : 'intervalsKey');
+      const feedback = document.getElementById('syncGuideError');
+      if (input.disabled) return;
+      input.disabled = true;
+      if (guide) feedback.textContent = '正在测试连接…';
+      let result;
+      try { result = await testIntervalsConnection(input.value); }
+      finally { input.disabled = false; }
+      if (!result.ok) {
+        const hint = { 'API Key 无效': '回第 2 步重新复制，注意不要多复制空格', '网络错误': '检查手机网络，或稍后再试', '未填 Key': '请粘贴第 2 步复制的 API Key' };
+        const message = '连接失败：' + result.reason + '。' + (hint[result.reason] || '请稍后再试');
+        if (guide) feedback.textContent = message;
+        else showToast(message, 'error');
+        return;
+      }
+      if (guide) closeSyncGuide();
+      showToast('连接成功！最近 ' + AUTO_SYNC_DAYS + ' 天有 ' + result.count + ' 条活动', 'success');
+      await autoSyncWatchData(true);
     }
     async function intervalsFetchRange(oldest, newest) {
       const cfg = getIntervalsCfg();
@@ -5778,12 +6204,17 @@
     function autoSyncStampMs() { return parseInt(localStorage.getItem('sbz_auto_sync_at') || '0', 10) || 0; }
     function autoSyncDue() { return Date.now() - autoSyncStampMs() >= AUTO_SYNC_MIN_MS; }
 
-    function quietIntervalsFetch(oldest, newest) {
-      const cfg = getIntervalsCfg();
-      if (!cfg.key) return Promise.resolve(null);
-      return fetch(`https://intervals.icu/api/v1/athlete/0/activities?oldest=${oldest}&newest=${newest}`, {
-        headers: { Authorization: 'Basic ' + btoa('API_KEY:' + cfg.key) }
-      }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    async function quietIntervalsFetch(oldest, newest, key = getIntervalsCfg().key) {
+      if (!key) return { err: '未填 Key' };
+      try {
+        const r = await fetch(`https://intervals.icu/api/v1/athlete/0/activities?oldest=${oldest}&newest=${newest}`, {
+          headers: { Authorization: 'Basic ' + btoa('API_KEY:' + key) }
+        });
+        if (r.status === 401 || r.status === 403) return { err: 'API Key 无效' };
+        if (!r.ok) return { err: 'HTTP ' + r.status };
+        const acts = await r.json();
+        return Array.isArray(acts) ? { acts } : { err: '活动数据格式异常' };
+      } catch (e) { return { err: '网络错误' }; }
     }
 
     // 同一次课的判定：开始时间差 <30 分钟且距离差 <0.5km（两块表各记一条时用）
@@ -5860,14 +6291,17 @@
 
     async function autoSyncWatchData(force) {
       if (autoSyncWatchData._busy) return 0;
+      if (!getIntervalsCfg().key) { setSyncStatus({ state: 'idle' }); return 0; }
       if (!force && !autoSyncDue()) return 0;
       autoSyncWatchData._busy = true;
       try {
         const newest = getDateStr();
         const oldest = getDateStr(new Date(Date.now() - (AUTO_SYNC_DAYS - 1) * 86400000));
-        const acts = await quietIntervalsFetch(oldest, newest);
-        if (!acts || !acts.length) return 0;
+        const { acts, err } = await quietIntervalsFetch(oldest, newest);
+        if (err) { setSyncStatus({ state: 'error', reason: err }); return 0; }
+        if (!acts.length) { setSyncStatus({ state: 'ok', added: 0, span: { oldest, newest } }); return 0; }
         const added = mergeIntoTraining(acts);
+        setSyncStatus({ state: 'ok', added, span: { oldest, newest } });
         localStorage.setItem('sbz_auto_sync_at', String(Date.now()));
         if (added > 0) {
           renderWeekly(weeklyOffset);
@@ -5877,6 +6311,7 @@
         return added;
       } catch (e) {
         console.warn('[autoSync] 失败', e);
+        setSyncStatus({ state: 'error', reason: String(e?.message || e).slice(0, 80) });
         return 0;
       } finally {
         autoSyncWatchData._busy = false;
