@@ -1545,7 +1545,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.32.0</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.32.1</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -5258,7 +5258,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.32.0', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.32.1', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -5377,7 +5377,9 @@
       } catch (e) { return {}; }
     }
     function setSyncStatus(patch) {
-      const s = { ...syncStatus(), ...patch, at: Date.now() };
+      // 成功记录只展示本次请求的窗口和条数。
+      const previous = patch.state === 'ok' ? {} : syncStatus();
+      const s = { ...previous, ...patch, at: Date.now() };
       if (s.state !== 'error') delete s.reason;
       saveToStorage('syncStatus', s);
       renderSyncCard();
@@ -5400,22 +5402,33 @@
     }
     function renderSyncCard() {
       const s = syncStatus(), { state, text } = syncStatusLabel(s);
+      const added = Number.isInteger(s.added) && s.added > 0 ? s.added : 0;
       const badge = document.getElementById('syncBadge');
-      badge.textContent = { unlinked: '⚪ 未连接', idle: '🟢 已连接', ok: '🟢 已同步', error: '🔴 同步失败' }[state];
+      const okBadge = added ? '🟢 已同步 ' + added + ' 条' : '🟢 已是最新';
+      badge.textContent = { unlinked: '⚪ 未连接', idle: '🟢 已连接', ok: okBadge, error: '🔴 同步失败' }[state];
       badge.className = 'ck-badge ' + (state === 'error' ? 'stop' : state === 'unlinked' ? '' : 'plan');
       badge.title = text;
-      let detail, actions = '<button class="dc-btn" onclick="autoSyncWatchData(true)">立即同步</button>';
+      const syncAction = state === 'error' ? '重试' : '立即同步';
+      const actions = state === 'unlinked'
+        ? '<button class="dc-btn" onclick="openSyncGuide()">连接手表</button>'
+        : '<button class="dc-btn" onclick="autoSyncWatchData(true)">' + esc(syncAction) + '</button>' +
+          '<button class="ck-choice" onclick="openSyncGuide()">重新连接</button>';
+      let detail;
       if (state === 'unlinked') {
         detail = '连接 Intervals.icu，打开应用时自动同步最近 ' + AUTO_SYNC_DAYS + ' 天的活动。';
-        actions = '<button class="dc-btn" onclick="openSyncGuide()">连接手表</button>';
       } else if (state === 'idle') {
         detail = '上次同步：从未 · 打开应用时自动拉取最近 ' + AUTO_SYNC_DAYS + ' 天';
       } else if (state === 'error') {
         detail = (s.reason || '未知原因') + ' · ' + syncRelativeTime(s.at);
-        actions = '<button class="dc-btn" onclick="autoSyncWatchData(true)">重试</button>' +
-          '<button class="ck-choice" onclick="openSyncGuide()">重新连接</button>';
-      } else {
-        detail = '上次同步：' + syncRelativeTime(s.at) + ' · 新增 ' + num(s.added) + ' 条';
+      } else if (state === 'ok') {
+        detail = '上次同步：' + syncRelativeTime(s.at);
+        const { oldest, newest } = s.span || {};
+        const isDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+        if (Number.isInteger(s.fetched) && s.fetched >= 0 && isDate(oldest) && isDate(newest)) {
+          const mmdd = date => date.slice(-5).replace('-', '/');
+          detail += ' · ICU ' + mmdd(oldest) + '–' + mmdd(newest) + ' 有 ' + s.fetched + ' 条';
+        }
+        detail += ' · 新增 ' + added + ' 条';
       }
       document.getElementById('syncBody').innerHTML = '<span class="ck-muted">' + esc(detail) + '</span><div class="sync-row">' + actions + '</div>';
     }
@@ -5446,12 +5459,9 @@
       key = String(key || '').trim();
       const newest = getDateStr(), oldest = digestAddDays(newest, 1 - AUTO_SYNC_DAYS);
       const { acts, err } = await quietIntervalsFetch(oldest, newest, key);
-      if (err) {
-        setSyncStatus({ state: 'error', reason: err });
-        return { ok: false, reason: err };
-      }
+      if (err) return { ok: false, reason: err };
       localStorage.setItem('sbz_intervals', JSON.stringify({ key }));
-      setSyncStatus({ state: 'idle', added: 0, span: { oldest, newest } });
+      setSyncStatus({ state: 'idle', added: 0, fetched: acts.length, span: { oldest, newest } });
       return { ok: true, count: acts.length };
     }
     async function saveIntervalsKey(guide = false) {
@@ -5471,8 +5481,7 @@
         return;
       }
       if (guide) closeSyncGuide();
-      showToast('连接成功！最近 ' + AUTO_SYNC_DAYS + ' 天有 ' + result.count + ' 条活动', 'success');
-      await autoSyncWatchData(true);
+      await autoSyncWatchData(true, { connection: result });
     }
     async function intervalsFetchRange(oldest, newest) {
       const cfg = getIntervalsCfg();
@@ -6289,32 +6298,47 @@
       return added;
     }
 
-    async function autoSyncWatchData(force) {
-      if (autoSyncWatchData._busy) return 0;
+    async function autoSyncWatchData(force, { connection } = {}) {
+      if (autoSyncWatchData._busy && !connection) return 0;
       if (!getIntervalsCfg().key) { setSyncStatus({ state: 'idle' }); return 0; }
       if (!force && !autoSyncDue()) return 0;
-      autoSyncWatchData._busy = true;
+      // 重连后的同步优先，避免旧请求晚到时覆盖新连接的结果。
+      const request = Symbol();
+      autoSyncWatchData._busy = request;
+      let added = 0;
+      const connectionMessage = count => `连接成功！ICU 最近 ${AUTO_SYNC_DAYS} 天有 ${count} 条活动`;
+      const fail = reason => {
+        setSyncStatus({ state: 'error', reason });
+        if (connection) showToast(connectionMessage(connection.count) + '，新增 ' + added + ' 条，同步失败：' + reason, 'error');
+        return 0;
+      };
       try {
         const newest = getDateStr();
         const oldest = getDateStr(new Date(Date.now() - (AUTO_SYNC_DAYS - 1) * 86400000));
         const { acts, err } = await quietIntervalsFetch(oldest, newest);
-        if (err) { setSyncStatus({ state: 'error', reason: err }); return 0; }
-        if (!acts.length) { setSyncStatus({ state: 'ok', added: 0, span: { oldest, newest } }); return 0; }
-        const added = mergeIntoTraining(acts);
-        setSyncStatus({ state: 'ok', added, span: { oldest, newest } });
-        localStorage.setItem('sbz_auto_sync_at', String(Date.now()));
+        if (autoSyncWatchData._busy !== request) return 0;
+        if (err) return fail(err);
+        const fetched = acts.length;
+        if (fetched) added = mergeIntoTraining(acts);
+        setSyncStatus({ state: 'ok', added, fetched, span: { oldest, newest } });
+        if (fetched) localStorage.setItem('sbz_auto_sync_at', String(Date.now()));
         if (added > 0) {
           renderWeekly(weeklyOffset);
           loadTodayData(getRecordDate());
+        }
+        if (connection) {
+          showToast(connectionMessage(fetched) + '，新增 ' + added + ' 条', 'success');
+        } else if (force) {
+          showToast(added ? `已同步 ${added} 条手表记录` : `已是最新：最近 ${AUTO_SYNC_DAYS} 天有 ${fetched} 条活动，新增 0 条`, 'success');
+        } else if (added > 0) {
           showToast(`已自动同步 ${added} 条手表记录`, 'success');
         }
         return added;
       } catch (e) {
         console.warn('[autoSync] 失败', e);
-        setSyncStatus({ state: 'error', reason: String(e?.message || e).slice(0, 80) });
-        return 0;
+        return fail(String(e?.message || e).slice(0, 80));
       } finally {
-        autoSyncWatchData._busy = false;
+        if (autoSyncWatchData._busy === request) autoSyncWatchData._busy = false;
       }
     }
 
