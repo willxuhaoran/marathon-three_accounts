@@ -1556,7 +1556,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.32.2</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.32.3</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -5294,7 +5294,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.32.2', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.32.3', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -5533,13 +5533,15 @@
       } catch (e) { console.error(e); showToast('网络错误，同步失败', 'error'); return null; }
     }
     function intervalsTypeOf(a) {
-      const t = String(a.type || '').toLowerCase();
-      const nm = String(a.name || '');
+      const t = String(a?.type || '').toLowerCase();
+      const nm = String(a?.name || '');
       if (/weight|workout|strength/.test(t) || /力量|核心|hyrox|体能/i.test(nm)) return '力量训练';
       if (/virtual[\s_-]*run/i.test(t)) return 'E跑';
-      if (/ride|swim|row|virtual|hike/.test(t)) return '交叉训练';
       if (/run/.test(t)) return guessPlanType(nm) || ((a.distance || 0) >= 15000 ? '长跑' : 'E跑');
-      return guessPlanType(nm) || 'E跑';
+      if (t) return '交叉训练';
+      if (/骑行|游泳|划船|椭圆|单车|桨板|瑜伽|徒步|楼梯|ride|swim|row|hike|yoga|stair|elliptical/i.test(nm)) return '交叉训练';
+      if (/\brun(?:ning)?\b|跑/i.test(nm)) return guessPlanType(nm) || ((a.distance || 0) >= 15000 ? '长跑' : 'E跑');
+      return guessPlanType(nm) || '交叉训练';
     }
     function intervalsToRecord(a) {
       const distKm = a.distance ? Math.round(a.distance / 10) / 100 : 0;
@@ -6396,7 +6398,13 @@
         if (existing.some(t => t.date === r.date &&
           Math.abs(num(t.distance) - (r.distance || 0)) < 0.5 &&
           Math.abs(num(t.duration) - (r.duration || 0)) < 5)) return 'duplicate';
-        return existing.some(t => t.date === r.date) ? 'conflict' : 'new';
+        const conflict = existing.some(t => {
+          if (t.date !== r.date) return false;
+          if (r.type === '力量训练') return t.type === '力量训练' || num(t.strengthDuration) > 0;
+          if (RUN_TYPES.includes(r.type)) return isRunRecord(t);
+          return t.type === '交叉训练';
+        });
+        return conflict ? 'conflict' : 'new';
       }
 
       async function backfillPreview() {
