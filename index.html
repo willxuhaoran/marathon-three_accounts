@@ -1518,6 +1518,15 @@
     .dg-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-size:13px}
     .dg-text{margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:12.5px;line-height:1.7;color:var(--text)}
     .dg-copy{font-size:11.5px;padding:4px 10px}
+    .plan-compare, #dayPlanCompare { margin-top:8px; padding:10px 12px; background:var(--surface-light); border-radius:8px; font-size:12.5px; line-height:1.6; overflow-wrap:anywhere; }
+    .pc-head { font-weight:700; margin-bottom:4px; }
+    .pc-line { margin-top:2px; }
+    .pc-actions { margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; }
+    .pc-actions .ck-choice { flex:none; padding:6px 12px; font-size:12px; background:var(--surface); color:var(--primary); border-color:var(--primary); }
+    .pc-days { margin-top:8px; display:flex; flex-direction:column; gap:4px; }
+    .pc-day { display:flex; gap:8px; font-size:12px; line-height:1.55; overflow-wrap:anywhere; word-break:keep-all; text-wrap:balance; }
+    .pc-date { flex:0 0 30px; color:var(--text-secondary); }
+    #weeklyCompare { font-size:13px; line-height:1.6; }
     .sync-row { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
     #syncCard, #oneLineCard, #syncGuideModal { font-size:14px; overflow-wrap:anywhere; }
     #syncCard .card-header, #oneLineCard .card-header { margin-bottom:10px; flex-wrap:wrap; gap:6px; }
@@ -1556,7 +1565,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.32.3</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.33.0</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -1846,6 +1855,7 @@
               </div>
               <div id="dayPlanText" style="font-size:12.5px;line-height:1.7;margin-top:6px"></div>
               <div id="dayPlanTip" style="color:var(--text-secondary);font-size:12px;margin-top:6px;line-height:1.6"></div>
+              <div id="dayPlanCompare"></div>
             </div>
             <!-- 当日训练记录列表（一天可多条） -->
             <div style="margin:-6px 0 14px;padding:12px 14px;background:var(--surface);border:1px solid var(--surface-lighter);border-radius:10px">
@@ -1892,22 +1902,22 @@
               <label class="form-label">3️⃣ 力量训练（计划内/自己加练都记这里，计入本周力量总量）</label>
               <div class="form-row">
                 <div class="form-group">
-                  <input type="number" class="form-input" id="strengthDuration" placeholder="时长(分钟)" min="0">
+                  <input type="number" class="form-input" id="strengthDuration" placeholder="时长(分钟)" min="0" oninput="renderPlanCompare()">
                 </div>
                 <div class="form-group">
                   <input type="number" class="form-input" id="strengthHr" placeholder="均心率(选填)" min="60" max="220">
                 </div>
               </div>
-              <input type="text" class="form-input" id="trainingExtra" placeholder="内容：下肢负重、核心、hyrox…" style="margin-top:8px">
+              <input type="text" class="form-input" id="trainingExtra" placeholder="内容：下肢负重、核心、hyrox…" style="margin-top:8px" oninput="renderPlanCompare()">
             </div>
             <div class="form-group full">
               <label class="form-label">4️⃣ 热身/冷身 & 额外跑量（都计入总跑量）</label>
               <div class="form-row">
                 <div class="form-group">
-                  <input type="number" class="form-input" id="warmupKm" placeholder="热身+冷身 km" min="0" step="0.01">
+                  <input type="number" class="form-input" id="warmupKm" placeholder="热身+冷身 km" min="0" step="0.01" oninput="renderPlanCompare()">
                 </div>
                 <div class="form-group">
-                  <input type="number" class="form-input" id="extraRunKm" placeholder="额外跑量 km（课表外加的）" min="0" step="0.01">
+                  <input type="number" class="form-input" id="extraRunKm" placeholder="额外跑量 km（课表外加的）" min="0" step="0.01" oninput="renderPlanCompare()">
                 </div>
               </div>
             </div>
@@ -2238,6 +2248,11 @@
             <button class="dc-btn" style="background:var(--surface-light);color:var(--text)" onclick="renderWeekly(weeklyOffset+1)">下一周 ›</button>
           </div>
           <div id="weeklyStatus"></div>
+        </div>
+
+        <div class="card" id="weeklyCompareCard" style="padding:18px;margin-bottom:16px">
+          <h3 class="section-title">📋 课表对照</h3>
+          <div id="weeklyCompare"></div>
         </div>
 
         <div class="card" style="padding:18px;margin-bottom:16px">
@@ -2722,7 +2737,7 @@
 
     // 启动自检：修正历史数据里被存成字符串的数值字段
     function sanitizeTrainings() {
-      const arr = loadFromStorage('training');
+      const arr = trainingForDisplay();
       let fixed = 0;
       arr.forEach(t => {
         ['distance', 'duration', 'hr', 'rpe', 'strengthDuration', 'strengthHr', 'warmupKm', 'warmupMin', 'extraRunKm', 'pace'].forEach(k => {
@@ -2750,7 +2765,6 @@
       initRangeSliders();
       loadTodayData();
       renderCheckinCard();
-      renderTodayPlanCard(getDateStr());
       renderDayPlan(getDateStr(), true);
       renderArrivalCard();
       renderDigestCard();
@@ -2813,7 +2827,11 @@
           tab.classList.add('active');
           document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
 
-          if (tab.dataset.tab === 'training') { loadRecords(); renderAnalysis(); }
+          if (tab.dataset.tab === 'training') {
+            renderDayPlan(getRecordDate(), true);
+            loadRecords();
+            renderAnalysis();
+          }
           if (tab.dataset.tab === 'weekly') renderWeekly(0);
           if (tab.dataset.tab === 'cycle') { loadGoals(); loadWeekPlan(); }
         });
@@ -3087,22 +3105,25 @@
 
     function renderTodayPlanCard(date) {
       const card = document.getElementById('todayPlanCard');
-      const p = getPlanForDate(date);
+      const p = planInfoForDate(date);
+      const cmp = planCompareDay(date, undefined, p);
       const record = getTodayCheckin();
       const state = record?.decision;
-      const plan = p ? '<div class="plan-pre">' + esc(p.raw) + '</div>'
+      const plan = p ? '<div class="plan-pre">' + esc(p.rest ? '今日休息日' : p.raw) + '</div>'
         : '<div class="ck-muted">本周无课表 · 去「周期」标签导入</div>';
+      const compare = p || cmp.status === 'extra'
+        ? '<div class="plan-compare" id="todayPlanCompare">📋 课表对照：<span>' + esc(cmp.text) + '</span></div>' : '';
       const action = state === 'stop' || state === 'downgrade'
         ? '<div class="ck-action ' + esc(state) + '">' + (state === 'stop' ? '🔴 ' : '🟡 ') + esc(record.action) + '</div>' : '';
-      card.innerHTML = '<div class="card-title">今日安排</div>' + plan + action;
+      card.innerHTML = '<div class="card-title">今日安排</div>' + plan + compare + action;
       card.style.display = 'block';
     }
 
     // 到账卡始终取今天，补记其他日期时不切换主课。
     function todayRunSummary(date) {
       // 保留非主课的原始字段和类型，保存感受时不回写 normalizeRecord 的结果。
-      const records = JSON.parse(localStorage.getItem(STORAGE_KEYS.training) || '[]');
-      const dayList = records.filter(t => t.date === date);
+      const records = rawTrainingRecords() || [];
+      const dayList = records.filter(t => isTrainingRecordObject(t) && t.date === date);
       const runs = dayList.filter(isRunRecord);
       const main = runs.reduce((best, t) => !best || runKmOf(t) > runKmOf(best) ? t : best, null);
       return { records, dayList, runs, main };
@@ -3658,6 +3679,7 @@
       document.getElementById('hrvValue').value = '';
       document.getElementById('hrvLevel').value = '';
       document.querySelectorAll('#recoveryMeasures .ip-chip').forEach(c => c.classList.remove('active'));
+      renderPlanCompare();
     }
 
     // Load Today Data
@@ -3666,7 +3688,7 @@
       const isToday = today === getDateStr();
       const titleEl = document.getElementById('summaryTitleText');
       if (titleEl) titleEl.textContent = isToday ? '今日训练' : `${today.slice(5).replace('-', '月')}日 训练（补记）`;
-      const trainings = loadFromStorage('training');
+      const trainings = trainingForDisplay();
       const dayList = trainings.filter(t => t.date === today);
       const runList = dayList.filter(isRunRecord);
       const mainDist = runList.reduce((s, t) => s + num(t.distance), 0);
@@ -3757,6 +3779,8 @@
       renderArrivalCard();
       renderDigestCard();
       renderSyncCard();
+      renderPlanCompare();
+      renderTodayPlanCard(getDateStr());
     }
 
     // Generate Daily Analysis
@@ -3816,7 +3840,7 @@
 
     // 训练页：历史记录
     function loadRecords() {
-      const trainings = loadFromStorage('training');
+      const trainings = trainingForDisplay();
       const injuries = loadFromStorage('injury');
       const recoveries = loadFromStorage('recovery');
       const bodies = loadFromStorage('body');
@@ -3965,7 +3989,7 @@
       const weekLabel = currentWeekOffset === 0 ? '本周' : currentWeekOffset === 1 ? '下周' : `${Math.abs(currentWeekOffset)}周前`;
       document.getElementById('analysisWeekLabel').textContent = weekLabel;
 
-      const trainings = loadFromStorage('training');
+      const trainings = trainingForDisplay();
       const recoveries = loadFromStorage('recovery');
 
       const weekTrainings = trainings.filter(t => weekDates.includes(t.date));
@@ -4287,10 +4311,10 @@
     // Training Plan Functions
     function loadWeekPlan() {
       const weekDates = getWeekDates(0);
-      const hist = JSON.parse(localStorage.getItem('marathon_plan_history') || '{}');
+      const hist = planHistoryForDisplay();
       const legacy = loadFromStorage('plan');
       const weekPlan = hist[weekDates[0]] || ((legacy && legacy.days && (!legacy.weekStart || legacy.weekStart === weekDates[0])) ? legacy : null);
-      const trainings = loadFromStorage('training');
+      const trainings = trainingForDisplay();
       const today = getDateStr();
 
       const container = document.getElementById('weekPlanList');
@@ -4788,6 +4812,7 @@
             (i === 2 ? paceChip : '') + `<span class="chip2" style="cursor:pointer" title="点我修改" onclick="editChip('${f}','${kind}')">${k} <b>${v}</b></span>`).join('')
           + (extraV ? `<span class="chip2" style="border-color:rgba(255,107,53,.5)">＋ <b>${esc(extraV.length > 18 ? extraV.slice(0, 18) + '…' : extraV)}</b></span>` : '')
         : '<span style="color:var(--text-secondary);font-size:12.5px">等待识别——上传手表截图或粘贴文字，自动生成训练数据</span>';
+      renderPlanCompare();
     }
 
     function parseAndFill(text) {
@@ -4971,7 +4996,7 @@
     // 取某天的课表（原文优先）
     function getPlanForDate(date) {
       const curWeek = getWeekDates(0)[0];
-      const hist = JSON.parse(localStorage.getItem('marathon_plan_history') || '{}');
+      const hist = planHistoryForDisplay();
       let plan = hist[curWeek] || null;
       if (!plan) {
         const cur = loadFromStorage('plan');
@@ -5000,6 +5025,187 @@
       return out;
     }
 
+    // 课表对照按记录日期定位周一。旧版单周课表仅补当前周。
+    function planHistoryForDisplay() {
+      try { return JSON.parse(localStorage.getItem('marathon_plan_history') || '{}') || {}; }
+      catch { return {}; }
+    }
+
+    function planInfoForDate(date) {
+      const monday = new Date(date + 'T12:00:00');
+      const idx = (monday.getDay() + 6) % 7;
+      monday.setDate(monday.getDate() - idx);
+      const start = getDateStr(monday);
+      let plan = planHistoryForDisplay()[start];
+      const hasDays = p => Array.isArray(p?.days) && p.days.length > 0;
+      if (!hasDays(plan) && start === getWeekDates()[0]) {
+        try {
+          const legacy = loadFromStorage('plan');
+          if (!legacy?.weekStart || legacy.weekStart === start) plan = legacy;
+        } catch { return null; }
+      }
+      if (!hasDays(plan)) return null;
+      const day = plan.days[idx] || '';
+      const raw = String(plan.daysRaw?.[idx] || day);
+      const trimmed = raw.trim();
+      const rest = !trimmed || /^休息/.test(trimmed);
+      const types = rest ? ['休息日'] : guessPlanTypes(raw);
+      if (!rest && /交叉训练|交叉/.test(raw) && !types.includes('交叉训练')) types.push('交叉训练');
+      if (!types.length && /力量|核心|hyrox|体能/i.test(raw)) types.push('力量训练');
+
+      const compact = value => {
+        const m = String(value).match(/^(.+?)-(\d+(?:\.\d+)?)-(\d+)$/);
+        return m && { distance: num(m[2]), duration: num(m[3]) };
+      };
+      let targets = compact(raw) || parsePlanTargets(raw);
+      if (!targets.distance && !targets.duration) targets = compact(day) || targets;
+      return { raw, rest, types, targets: { distance: 0, duration: 0, ...targets } };
+    }
+
+    function rawTrainingRecords() {
+      try {
+        const records = JSON.parse(localStorage.getItem(STORAGE_KEYS.training) ?? '[]');
+        return Array.isArray(records) ? records : null;
+      } catch { return null; }
+    }
+
+    function isTrainingRecordObject(t) {
+      return t !== null && typeof t === 'object' && !Array.isArray(t);
+    }
+
+    // 只对展示用的记录做过滤和数值净化，保留原始存储。
+    function trainingForDisplay(fallback = []) {
+      const records = rawTrainingRecords();
+      if (records === null) return fallback;
+      return records.filter(isTrainingRecordObject).map(t => normalizeRecord('training', t));
+    }
+
+    function fmtN(v) { return String(Math.round(v * 10) / 10); }
+    function fmtDD(km, dur) {
+      return [km > 0 && fmtN(km) + 'km', dur > 0 && fmtN(dur) + 'min'].filter(Boolean).join('/');
+    }
+
+    function verdictOf(ratio) {
+      if (ratio >= 1.10) return 'over';
+      if (ratio >= 0.90) return 'done';
+      return ratio >= 0.50 ? 'partial' : 'missed';
+    }
+
+    function planCompareDay(date, records = trainingForDisplay().filter(t => t.date === date), info = planInfoForDate(date)) {
+      const { rest = false, raw = '', types = [] } = info || {};
+      const runs = records.filter(isRunRecord);
+      const crosses = records.filter(t => t.type === '交叉训练' || t.crossType);
+      const km = sumRunKm(records);
+      const dur = runs.reduce((s, t) => s + num(t.duration), 0);
+      const strengthMin = records.reduce((s, t) => s + (num(t.strengthDuration) ||
+        (t.type === '力量训练' ? num(t.duration) : 0)), 0);
+      const crossKm = crosses.reduce((s, t) => s + num(t.distance), 0);
+      const crossDur = crosses.reduce((s, t) => s + num(t.duration), 0);
+      const hasRun = runs.length > 0 || km > 0;
+      const hasStrength = strengthMin > 0 || records.some(t => t.type === '力量训练');
+      const hasCross = crosses.length > 0;
+      const anyTraining = hasRun || hasStrength || hasCross;
+      const actual = { km, dur, strengthMin, crossKm, crossDur, hasRun, hasStrength, hasCross };
+
+      const runType = types.find(type => RUN_TYPES.includes(type));
+      const runName = [...new Set(runs.map(t => t.type).filter(Boolean))].join('＋') || '跑';
+      const items = [], planned = [], performed = [], trained = [];
+      // 按主项优先级加入，只有首项使用数值目标，副项只核对有无。
+      function compare(kind, planName, actualName, present, amount) {
+        const desc = fmtDD(amount.km, amount.dur) || (kind === 'strength' ? '' : '已记录');
+        const recorded = actualName + (desc ? ' ' + desc : '');
+        if (present) trained.push(recorded);
+        if (!planName) return;
+        const target = items.length ? { distance: 0, duration: 0 } : { ...info.targets };
+        if (kind === 'strength') target.distance = 0;
+        let ratio = null;
+        if (present && target.distance > 0) ratio = amount.km / target.distance;
+        else if (present && target.duration > 0) ratio = amount.dur / target.duration;
+        const verdict = !present ? 'missed' : ratio === null ? 'done' : verdictOf(ratio);
+        items.push({ kind, verdict, ratio, target, actual: amount });
+        const goal = fmtDD(target.distance, target.duration);
+        planned.push(planName + (goal ? ' ' + goal : ''));
+        const pct = ratio === null ? '' : '（' + Math.round(ratio * 100) + '%）';
+        performed.push(present ? recorded + pct : '未记录');
+      }
+      compare('run', runType, runName, hasRun, { km, dur });
+      compare('strength', types.includes('力量训练') && '力量训练', '力量', hasStrength, { km: 0, dur: strengthMin });
+      compare('cross', types.includes('交叉训练') && '交叉训练', '交叉训练', hasCross, { km: crossKm, dur: crossDur });
+
+      const today = getDateStr();
+      let status;
+      if (!info) status = anyTraining ? 'extra' : 'none';
+      else if (rest) status = anyTraining ? 'extra' : 'rest';
+      else if (!items.length) status = 'unknown';
+      else if (date > today) status = 'future';
+      else if (date === today && !anyTraining) status = 'pending';
+      else if (items.every(i => i.verdict === 'missed')) status = 'missed';
+      else if (items.every(i => i.verdict === 'done' || i.verdict === 'over')) {
+        status = items.some(i => i.verdict === 'over') ? 'over' : 'done';
+      } else status = 'partial';
+
+      const label = {
+        done: '按计划完成', over: '超额完成', partial: '打折完成', missed: '未完成',
+        extra: rest ? '计划外加练' : '计划外', rest: '按计划休息',
+        pending: '待记录', future: '未到', none: '无课表', unknown: '待识别'
+      }[status];
+      const suggestion = status === 'extra' ? '临时调整'
+        : ['done', 'over', 'partial', 'missed'].includes(status) ? label : '';
+      const trainedDesc = trained.join('、');
+      let text;
+      if (!info) text = anyTraining ? '无课表 → 实际 ' + trainedDesc + ' · ' + label : label;
+      else if (rest) text = '计划 休息日 → 实际 ' + (trainedDesc || '无训练') + ' · ' + label;
+      else if (!items.length) text = '计划 ' + raw + ' · ' + label;
+      else {
+        text = '计划 ' + planned.join(' + ');
+        if (status !== 'pending' && status !== 'future') text += ' → 实际 ' + performed.join('、');
+        text += (text.endsWith('%）') ? '· ' : ' · ') + label;
+      }
+      return { date, hasPlan: !!info, rest, raw, types, items, actual, status, label, suggestion, text };
+    }
+
+    function planCompareWeek(dates) {
+      const records = trainingForDisplay();
+      const days = dates.map(date => planCompareDay(date, records.filter(t => t.date === date)));
+      const counts = () => ({ total: 0, done: 0, over: 0, partial: 0, missed: 0 });
+      const week = {
+        dates, days, hasPlan: days.some(d => d.hasPlan), planKm: 0, actualKm: 0, kmPct: null,
+        items: counts(), run: counts(), strength: counts(), cross: counts(),
+        rest: { total: 0, ok: 0, extra: 0 }, pending: 0, future: 0
+      };
+      const today = getDateStr();
+      for (const day of days) {
+        week.actualKm += day.actual.km;
+        const run = day.items.find(i => i.kind === 'run');
+        if (run) week.planKm += run.target.distance;
+        if (day.status === 'pending' || day.status === 'future') {
+          week[day.status]++;
+          continue;
+        }
+        if (day.date > today || day.status === 'unknown' || day.status === 'none') continue;
+        if (day.rest) {
+          week.rest.total++;
+          week.rest[day.status === 'extra' ? 'extra' : 'ok']++;
+        }
+        for (const { kind, verdict } of day.items) {
+          for (const count of [week.items, week[kind]]) {
+            count.total++;
+            count[verdict]++;
+          }
+        }
+      }
+      if (week.planKm > 0) week.kmPct = Math.round(week.actualKm / week.planKm * 100);
+      const { total, done, over, partial } = week.items;
+      if (!week.hasPlan) week.overall = '无课表';
+      else if (!total && !week.rest.total) week.overall = '无可对照';
+      else if (!total) week.overall = week.rest.extra ? '部分完成' : '按计划休息';
+      else {
+        const score = (done + over + partial * 0.5) / total;
+        week.overall = score >= 0.90 ? '按课表完成' : score >= 0.70 ? '基本按课表' : score >= 0.40 ? '部分完成' : '未按课表';
+      }
+      return week;
+    }
+
     // 课表拆分 + 完成勾选
     function splitPlanItems(raw) {
       return raw.split(/\s+-\s+|。\s*|\n+/)
@@ -5018,17 +5224,17 @@
       renderDayPlan(date);
     }
 
-    // 今日页顶部：当日课表 + 注意事项 + 按课表预填
+    // 训练页：当日课表 + 注意事项 + 按课表预填
     function renderDayPlan(date, skipPrefill) {
       const card = document.getElementById('dayPlanCard');
-      const p = getPlanForDate(date);
-      if (!p) { card.style.display = 'none'; return; }
+      const p = planInfoForDate(date);
+      if (!p) { card.style.display = 'none'; renderPlanCompare(); return; }
       card.style.display = 'block';
       // 课表拆成可勾选清单（同日跑步+力量可分别勾选；已记录训练自动勾同类项）
-      const items = splitPlanItems(p.raw);
+      const items = p.rest ? [] : splitPlanItems(p.raw);
       const all = planDoneMap();
       const doneMap = all[date] || {};
-      const dayRecs = loadFromStorage('training').filter(x => x.date === date);
+      const dayRecs = trainingForDisplay().filter(x => x.date === date);
       if (dayRecs.length) {
         let changed = false;
         items.forEach((it, i) => {
@@ -5050,19 +5256,19 @@
               <span style="${doneMap[i] ? 'text-decoration:line-through;color:var(--text-secondary)' : ''}">${esc(it)}</span>
             </label>`).join('');
       } else {
-        planText.textContent = p.raw;
+        planText.textContent = p.rest ? '休息日' : p.raw;
       }
-      document.getElementById('dayPlanType').textContent = (p.types && p.types.length ? p.types.join('＋') : '') || '训练';
-      const tip = (p.type && COACH_TYPE_TIPS[p.type]) || '';
+      const type = p.types[0] || '';
+      document.getElementById('dayPlanType').textContent = p.types.join('＋') || '训练';
+      const tip = COACH_TYPE_TIPS[type] || '';
       const tipEl = document.getElementById('dayPlanTip');
       tipEl.textContent = tip;
       tipEl.style.display = tip ? 'block' : 'none';
       // 当天尚无记录：按课表预填类型/距离/时长，记录 = 对照计划写执行
-      const hasRecord = loadFromStorage('training').some(x => x.date === date);
-      if (!hasRecord && !skipPrefill) {
-        const targets = parsePlanTargets(p.raw);
-        if (p.type && !document.getElementById('trainingType').value) {
-          document.getElementById('trainingType').value = p.type;
+      if (!p.rest && !dayRecs.length && !skipPrefill) {
+        const targets = p.targets;
+        if (type && !document.getElementById('trainingType').value) {
+          document.getElementById('trainingType').value = type;
           renderTypeTip.call(document.getElementById('trainingType'));
         }
         if (targets.distance && !document.getElementById('trainingDistance').value)
@@ -5070,6 +5276,57 @@
         if (targets.duration && !document.getElementById('trainingDuration').value)
           document.getElementById('trainingDuration').value = targets.duration;
       }
+      renderPlanCompare();
+    }
+
+    function formDraftRecord(date, p = planInfoForDate(date)) {
+      const value = id => document.getElementById(id).value;
+      const type = value('trainingType') || '';
+      const distance = parseFloat(value('trainingDistance')) || 0;
+      const duration = parseFloat(value('trainingDuration')) || 0;
+      const strengthDuration = parseInt(value('strengthDuration'), 10) || 0;
+      const extra = value('trainingExtra').trim();
+      const warmupKm = parseFloat(value('warmupKm')) || 0;
+      const extraRunKm = parseFloat(value('extraRunKm')) || 0;
+      if (!strengthDuration && !extra && !warmupKm && !extraRunKm) {
+        if (!type && !distance && !duration) return null;
+        if (type === (p?.types[0] || '') && distance === (p?.targets.distance || 0)
+            && duration === (p?.targets.duration || 0)) return null;
+      }
+      return { id: '__form__', type, distance, duration, strengthDuration, extra, warmupKm, extraRunKm };
+    }
+
+    function projectedPlanComparison(date, info = planInfoForDate(date)) {
+      const records = trainingForDisplay().filter(t => t.date === date && (editingRecordId == null || t.id !== editingRecordId));
+      const draft = formDraftRecord(date, info);
+      if (draft) records.push(draft);
+      return { hasForm: !!draft, cmp: planCompareDay(date, records, info) };
+    }
+
+    function renderPlanCompare() {
+      const date = getRecordDate();
+      const p = planInfoForDate(date);
+      const box = document.getElementById('dayPlanCompare');
+      if (!p) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+      }
+      const { cmp, hasForm } = projectedPlanComparison(date, p);
+      box.style.display = 'block';
+      box.innerHTML = '<div class="pc-head">📋 课表对照</div><div class="pc-line">'
+        + (hasForm ? '含本次填写：' : '') + esc(cmp.text) + '</div>'
+        + (hasForm && cmp.suggestion
+          ? '<div class="pc-actions"><button class="ck-choice" onclick="applyPlanCompletion()">按对照填「'
+            + esc(cmp.suggestion) + '」</button></div>' : '');
+    }
+
+    function applyPlanCompletion() {
+      const { cmp, hasForm } = projectedPlanComparison(getRecordDate());
+      if (!hasForm || !cmp.suggestion) return;
+      setCompletion('trainingCompletion', cmp.suggestion);
+      showToast('完成度已按对照填为「' + cmp.suggestion + '」', 'success');
+      renderPlanCompare();
     }
 
     function setCompletion(id, value = '按计划完成') {
@@ -5097,8 +5354,12 @@
     function renderDayRecords(date) {
       const box = document.getElementById('dayRecordsList');
       if (!box) return;
-      const list = loadFromStorage('training').filter(t => t.date === date);
-      if (!list.length) { box.innerHTML = '<div style="font-size:12.5px;color:var(--text-secondary)">这一天还没有训练记录</div>'; return; }
+      const list = trainingForDisplay().filter(t => t.date === date);
+      if (!list.length) {
+        box.innerHTML = '<div style="font-size:12.5px;color:var(--text-secondary)">这一天还没有训练记录</div>';
+        renderPlanCompare();
+        return;
+      }
       const totKm = sumRunKm(list);
       box.innerHTML = `<div style="font-size:12.5px;color:var(--primary);margin-bottom:6px">合计 ${Math.round(totKm * 100) / 100} km · ${list.reduce((s, t) => s + num(t.duration), 0)} min（${list.length} 条）</div>`
         + list.map(t => `
@@ -5115,6 +5376,7 @@
               <button class="dc-btn" style="background:rgba(239,68,68,.2);color:#FCA5A5;font-size:11px;padding:5px 10px" data-id="${esc(t.id)}" onclick="deleteRecord('training',this.dataset.id)">删</button>
             </div>
           </div>`).join('');
+      renderPlanCompare();
     }
 
     function startEditRecord(id) {
@@ -5294,7 +5556,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.32.3', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.33.0', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -6844,7 +7106,7 @@
     }
 
     function weeklyStatus(dates, fatigue, injury) {
-      const trainings = loadFromStorage('training').filter(t => dates.includes(t.date));
+      const trainings = trainingForDisplay().filter(t => dates.includes(t.date));
       const active = countActiveDays(trainings);
       const totalKm = sumRunKm(trainings);
       const f = (fatigue == null || fatigue === '') ? '—' : fatigue;
@@ -7009,7 +7271,7 @@
         if (bits.length) lines.push('昨夜：' + bits.join('，'));
       }
 
-      const yTrain = loadFromStorage('training').filter(t => t && t.date === yesterday);
+      const yTrain = trainingForDisplay().filter(t => t.date === yesterday);
       lines.push('昨天：' + (digestTrainingsBrief(yTrain) || '没有训练记录'));
       lines.push('今日课表：' + digestPlanText(getPlanForDate(dateStr)));
       if (!/[。！？]$/.test(decision)) decision += '。';
@@ -7019,7 +7281,7 @@
 
     function buildEveningDigest(dateStr = getDateStr()) {
       const lines = [`# 今日小结 · ${dateStr}`];
-      const day = loadFromStorage('training').filter(t => t && t.date === dateStr);
+      const day = trainingForDisplay().filter(t => t.date === dateStr);
       lines.push('训练：' + (digestTrainingsBrief(day, true) || '今天没有记录'));
 
       const plan = getPlanForDate(dateStr);
@@ -7077,7 +7339,8 @@
     }
 
     function weeklyChecklist(dates) {
-      const trainings = loadFromStorage('training').filter(t => dates.includes(t.date));
+      const allTrainings = trainingForDisplay();
+      const trainings = allTrainings.filter(t => dates.includes(t.date));
       const plan = weeklyPlan(dates);
       const planDays = (plan && plan.days) ? plan.days : [];
       const hasRun = d => trainings.some(t => t.date === d && isRunRecord(t));
@@ -7094,7 +7357,7 @@
       const strMin = trainings.reduce((s, t) => s + ((num(t.strengthDuration) || 0) || (t.type === '力量训练' ? num(t.duration) : 0)), 0);
       const strStr = strMin >= 60 ? `${Math.floor(strMin / 60)}h${String(Math.round(strMin % 60)).padStart(2, '0')}m` : `${Math.round(strMin)}m`;
       const month = dates[0].slice(0, 7);
-      const monthKm = sumRunKm(loadFromStorage('training').filter(t => String(t.date || '').slice(0, 7) === month));
+      const monthKm = sumRunKm(allTrainings.filter(t => String(t.date || '').slice(0, 7) === month));
       return [
         `本周跑量：${totalKm.toFixed(1)} km`,
         `课表执行：${active}/7 天`,
@@ -7131,7 +7394,7 @@
     // 按本周数据自动起草两段周级文字（可手动改）
     function buildWeeklyDrafts(dates) {
       const weekDay = d => '一二三四五六日'[dates.indexOf(d)];
-      const trainings = loadFromStorage('training').filter(x => dates.includes(x.date));
+      const trainings = trainingForDisplay().filter(x => dates.includes(x.date));
       const injuries = loadFromStorage('injury').filter(x => dates.includes(x.date));
       const recs = loadFromStorage('recovery').filter(x => dates.includes(x.date));
       const runs = trainings.filter(isRunRecord);
@@ -7186,7 +7449,7 @@
 
     function collectWeeklyData() {
       const dates = getWeekDates(weeklyOffset);
-      const trainings = loadFromStorage('training').filter(t => dates.includes(t.date));
+      const trainings = trainingForDisplay().filter(t => dates.includes(t.date));
       const plan = weeklyPlan(dates);
       const overrides = weekOverrides();
       const dayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
@@ -7358,8 +7621,41 @@
       clearWeekOverride(date, field);
     }
 
+    function renderWeeklyCompare(dates) {
+      const w = planCompareWeek(dates);
+      const lines = [];
+      if (!w.hasPlan) {
+        if (w.actualKm > 0) lines.push('实际跑量：' + fmtN(w.actualKm) + ' km');
+      } else {
+        if (w.planKm > 0) lines.push('跑量：计划 ' + fmtN(w.planKm) + ' km → 实际 ' + fmtN(w.actualKm) + ' km（' + w.kmPct + '%）');
+        if (w.items.total) {
+          const parts = [];
+          for (const [name, count] of [['跑', w.run], ['力量', w.strength], ['交叉', w.cross]]) {
+            if (!count.total) continue;
+            const notes = [];
+            if (count.partial) notes.push(count.partial + ' 打折');
+            if (count.missed) notes.push(count.missed + ' 未完成');
+            parts.push(name + ' ' + (count.done + count.over) + '/' + count.total
+              + (notes.length ? '（' + notes.join('、') + '）' : ''));
+          }
+          lines.push('课次：' + parts.join(' · '));
+        }
+        if (w.rest.total) lines.push('休息日：按计划 ' + w.rest.ok + '/' + w.rest.total
+          + (w.rest.extra ? '（加练 ' + w.rest.extra + '）' : ''));
+      }
+      const head = w.hasPlan ? '本周整体：<b>' + esc(w.overall) + '</b>' : '本周无课表';
+      document.getElementById('weeklyCompare').innerHTML = '<div class="pc-head">' + head + '</div>'
+        + lines.map(line => '<div class="pc-line">' + esc(line) + '</div>').join('')
+        + '<div class="pc-days">' + w.days.map((day, i) =>
+          '<div class="pc-day"><span class="pc-date">周' + esc(getDayName(i)) + '</span><span>'
+          + esc(day.text) + '</span></div>').join('') + '</div>';
+    }
+
     function renderWeekly(offset = 0) {
       weeklyOffset = offset;
+      const records = trainingForDisplay(null);
+      if (records === null) showToast('本地训练记录读取失败，请检查数据后重试', 'error');
+      const allT = records ?? [];
       const { dates, rows } = collectWeeklyData();
       const injuries = loadFromStorage('injury');
 
@@ -7369,7 +7665,6 @@
       const hint = document.getElementById('weeklyHint');
       if (hint) {
         const weekCount = rows.filter(r => r.recs.length).length;
-        const allT = loadFromStorage('training');
         if (!weekCount && allT.length) {
           const latest = allT.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
           if (latest && latest.date && !dates.includes(latest.date)) {
@@ -7412,6 +7707,7 @@
         document.getElementById('weeklyManagement').value = drafts.management;
         document.getElementById('weeklySummary').value = drafts.summary;
       }
+      renderWeeklyCompare(dates);
     }
 
     function saveWeeklyReport(silent) {
@@ -7705,7 +8001,7 @@
 
     function maybeShowDecoupling() {
       if (localStorage.getItem('marathon_decoupling_dismissed') === getDateStr()) return;
-      const trainings = loadFromStorage('training');
+      const trainings = trainingForDisplay();
       const t = trainings.find(x => x.date === getDateStr());
       if (!t || t.type !== '长跑' || (t.duration || 0) < 90) return;
       const done = JSON.parse(localStorage.getItem('marathon_decoupling_records') || '[]')
