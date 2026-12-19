@@ -668,6 +668,13 @@
       position: relative;
     }
 
+    .chart-summary { font-size:12px; color:var(--text-secondary); margin:-2px 0 6px; line-height:1.6; }
+    .heatmap { display:grid; grid-auto-flow:column; grid-template-rows:repeat(7,10px); gap:2px; overflow-x:auto; padding-bottom:4px; }
+    .hm { display:block; width:10px; height:10px; border-radius:2px; background:#334155; }
+    .hm-0{background:#334155}.hm-1{background:#166534}.hm-2{background:#15803D}.hm-3{background:#22C55E}.hm-4{background:#86EFAC}.hm-x{background:transparent;border:1px dashed rgba(148,163,184,.25)}
+    .hm-legend { display:flex; align-items:center; gap:3px; font-size:11px; color:var(--text-secondary); margin-top:6px; }
+    .hm-legend .hm { display:inline-block; }
+
     /* Goals */
     .goal-card {
       background: var(--surface);
@@ -1523,6 +1530,7 @@
     .plan-compare, #dayPlanCompare { margin-top:8px; padding:10px 12px; background:var(--surface-light); border-radius:8px; font-size:12.5px; line-height:1.6; overflow-wrap:anywhere; }
     .pc-head { font-weight:700; margin-bottom:4px; }
     .pc-line { margin-top:2px; }
+    .pc-note { margin-top:2px; font-size:12px; color:var(--text-secondary); }
     .pc-actions { margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; }
     .pc-actions .ck-choice { flex:none; padding:6px 12px; font-size:12px; background:var(--surface); color:var(--primary); border-color:var(--primary); }
     .pc-days { margin-top:8px; display:flex; flex-direction:column; gap:4px; }
@@ -1573,7 +1581,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.34.0</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.35.0</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -2241,6 +2249,31 @@
           <div class="chart-wrapper">
             <canvas id="fatigueChart"></canvas>
           </div>
+        </div>
+
+        <div class="chart-container">
+          <div class="chart-header"><span class="chart-title">课表 vs 实际 · 近 12 周</span></div>
+          <div class="chart-summary" id="planVsActualSummary"></div>
+          <div class="chart-wrapper"><canvas id="planVsActualChart"></canvas></div>
+        </div>
+
+        <div class="chart-container">
+          <div class="chart-header"><span class="chart-title">月跑量 · 近 12 个月</span></div>
+          <div class="chart-summary" id="monthlySummary"></div>
+          <div class="chart-wrapper"><canvas id="monthlyChart"></canvas></div>
+        </div>
+
+        <div class="chart-container">
+          <div class="chart-header"><span class="chart-title">E跑/长跑 配速 &amp; 心率 · 近 12 周</span></div>
+          <div class="chart-summary" id="paceHrSummary"></div>
+          <div class="chart-wrapper"><canvas id="paceHrChart"></canvas></div>
+        </div>
+
+        <div class="chart-container">
+          <div class="chart-header"><span class="chart-title">年度热力图（每日跑量）</span></div>
+          <div class="chart-summary" id="heatmapSummary"></div>
+          <div id="heatmap" class="heatmap"></div>
+          <div class="hm-legend">少 <i class="hm hm-0"></i><i class="hm hm-1"></i><i class="hm hm-2"></i><i class="hm hm-3"></i><i class="hm hm-4"></i> 多</div>
         </div>
 
         <h3 class="section-title">周分析报告</h3>
@@ -4019,6 +4052,63 @@
     }
 
     // 训练页：分析区
+    // 近 N 周：课表计划跑量 vs 实际跑量（旧→新）
+    function weeklyPlanVsActual(count = 12) {
+      const out = [];
+      for (let k = count - 1; k >= 0; k--) {
+        const dates = getWeekDates(-k);
+        const w = planCompareWeek(dates);
+        out.push({ weekStart: dates[0], label: dates[0].slice(5).replace('-', '/'), hasPlan: !!w.hasPlan, planKm: w.planKm, actualKm: w.actualKm, kmPct: w.kmPct, overall: w.overall });
+      }
+      return out;
+    }
+    // 近 N 个月：跑量 / 力量小时 / 跑步天数
+    function monthlyRunVolume(count = 12) {
+      const trainings = trainingForDisplay(); const now = new Date(); const out = [];
+      for (let k = count - 1; k >= 0; k--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - k, 1);
+        const ym = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        const list = trainings.filter(t => String(t.date || '').startsWith(ym));
+        const km = sumRunKm(list);
+        const strengthMin = list.reduce((s, t) => s + (num(t.strengthDuration) || (t.type === '力量训练' ? num(t.duration) : 0)), 0);
+        const runDays = new Set(list.filter(t => isRunRecord(t) && runKmOf(t) > 0).map(t => t.date)).size;
+        out.push({ month: ym, label: (d.getMonth() + 1) + '月', km: Math.round(km * 10) / 10, strengthH: Math.round(strengthMin / 60 * 10) / 10, runDays });
+      }
+      return out;
+    }
+    // 近 N 周：E跑/长跑类 加权配速（Σ时长/Σ主课距离，min/km）与加权心率（按时长）
+    function paceHrTrend(count = 12) {
+      const EASY = ['E跑', '长跑', '恢复跑', '轻松跑', '慢跑', '耐力跑'];
+      const trainings = trainingForDisplay(); const out = [];
+      for (let k = count - 1; k >= 0; k--) {
+        const dates = getWeekDates(-k);
+        const list = trainings.filter(t => dates.includes(t.date) && isRunRecord(t) && EASY.includes(t.type) && num(t.distance) > 0 && num(t.duration) > 0);
+        const km = sumRunKm(list);
+        const dist = list.reduce((s, t) => s + num(t.distance), 0);
+        const min = list.reduce((s, t) => s + num(t.duration), 0);
+        const withHr = list.filter(t => num(t.hr) > 0);
+        const hrMin = withHr.reduce((s, t) => s + num(t.duration), 0);
+        out.push({ weekStart: dates[0], label: dates[0].slice(5).replace('-', '/'), km: Math.round(km * 10) / 10,
+          pace: dist > 0 ? Math.round(min / dist * 100) / 100 : null,
+          hr: hrMin > 0 ? Math.round(withHr.reduce((s, t) => s + num(t.hr) * num(t.duration), 0) / hrMin) : null });
+      }
+      return out;
+    }
+    // 热力图：从本周 - (weeks-1) 周的周一起，weeks×7 天；level: 'x' 未来 / 0 无跑 / 1 ≤8 / 2 ≤16 / 3 ≤30 / 4 >30
+    function heatmapData(weeks = 53) {
+      const start = getWeekDates(-(weeks - 1))[0];
+      const trainings = trainingForDisplay(); const today = getDateStr();
+      const d0 = new Date(start + 'T12:00:00'); const out = [];
+      for (let i = 0; i < weeks * 7; i++) {
+        const d = new Date(d0); d.setDate(d0.getDate() + i);
+        const date = getDateStr(d);
+        const km = date <= today ? Math.round(sumRunKm(trainings.filter(t => t.date === date)) * 10) / 10 : 0;
+        const level = date > today ? 'x' : km <= 0 ? 0 : km <= 8 ? 1 : km <= 16 ? 2 : km <= 30 ? 3 : 4;
+        out.push({ date, km, level });
+      }
+      return out;
+    }
+
     function renderAnalysis() {
       const weekDates = getWeekDates(currentWeekOffset);
       const weekLabel = currentWeekOffset === 0 ? '本周' : currentWeekOffset === 1 ? '下周' : `${Math.abs(currentWeekOffset)}周前`;
@@ -4042,6 +4132,7 @@
       renderTypeChart(weekTrainings);
       renderFatigueChart(weekDates, weekRecoveries);
       generateWeeklyReport(weekTrainings, weekRecoveries, totalDistance);
+      renderTrendCharts();
     }
 
     function changeAnalysisWeek(delta) {
@@ -4049,29 +4140,42 @@
       renderAnalysis();
     }
 
+    const distanceData = { labels: ['一', '二', '三', '四', '五', '六', '日'], datasets: [] };
+    const distanceLegend = { display: false, position: 'bottom', labels: { color: '#94A3B8' } };
     function renderDistanceChart(dates, trainings) {
-      const ctx = document.getElementById('distanceChart').getContext('2d');
-      if (charts.distance) charts.distance.destroy();
-
+      if (typeof Chart === 'undefined') return;
       const data = dates.map(date => sumRunKm(trainings.filter(t => t.date === date)));
+      const plan = dates.map(date => {
+        const info = planInfoForDate(date);
+        const km = info?.targetsByKind.run.distance;
+        return km > 0 && !info.rest ? km : null;
+      });
+      distanceData.datasets = [{
+        label: '跑量 (km)', data,
+        backgroundColor: 'rgba(0, 210, 106, 0.6)', borderColor: '#00D26A',
+        borderWidth: 1, borderRadius: 4
+      }];
+      if (plan.some(km => km !== null)) {
+        distanceData.datasets.push({
+          label: '计划 (km)', data: plan,
+          backgroundColor: 'rgba(59,130,246,0.45)', borderColor: '#3B82F6',
+          borderWidth: 1, borderRadius: 4
+        });
+      }
+      distanceLegend.display = distanceData.datasets.length === 2;
+      if (charts.distance) {
+        charts.distance.update();
+        return;
+      }
 
+      const ctx = document.getElementById('distanceChart').getContext('2d');
       charts.distance = new Chart(ctx, {
         type: 'bar',
-        data: {
-          labels: ['一', '二', '三', '四', '五', '六', '日'],
-          datasets: [{
-            label: '跑量 (km)',
-            data: data,
-            backgroundColor: 'rgba(0, 210, 106, 0.6)',
-            borderColor: '#00D26A',
-            borderWidth: 1,
-            borderRadius: 4
-          }]
-        },
+        data: distanceData,
         options: {
           responsive: true,
           maintainAspectRatio: false,
-          plugins: { legend: { display: false } },
+          plugins: { legend: distanceLegend },
           scales: {
             y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94A3B8' } },
             x: { grid: { display: false }, ticks: { color: '#94A3B8' } }
@@ -4081,6 +4185,7 @@
     }
 
     function renderTypeChart(trainings) {
+      if (typeof Chart === 'undefined') return;
       const ctx = document.getElementById('typeChart').getContext('2d');
       if (charts.type) charts.type.destroy();
 
@@ -4115,6 +4220,7 @@
     }
 
     function renderFatigueChart(dates, recoveries) {
+      if (typeof Chart === 'undefined') return;
       const ctx = document.getElementById('fatigueChart').getContext('2d');
       if (charts.fatigue) charts.fatigue.destroy();
 
@@ -4148,6 +4254,96 @@
           }
         }
       });
+    }
+
+    function renderTrendCharts() {
+      const weeks = weeklyPlanVsActual(12);
+      const planned = weeks.filter(x => x.planKm > 0);
+      const planKm = planned.reduce((sum, x) => sum + x.planKm, 0);
+      const actualKm = planned.reduce((sum, x) => sum + x.actualKm, 0);
+      const pct = planKm > 0 ? Math.round(actualKm / planKm * 100) : null;
+      const done = planned.filter(x => x.overall === '按课表完成').length;
+      document.getElementById('planVsActualSummary').textContent = planned.length
+        ? `近 12 周 · 有课表 ${planned.length} 周：计划 ${fmtN(planKm)} km → 实际 ${fmtN(actualKm)} km（${pct ?? '—'}%）· 按课表完成 ${done} 周`
+        : '近 12 周没有带距离目标的课表 · 去「周期」导入课表后可看对比';
+
+      const months = monthlyRunVolume(12);
+      const totalKm = months.reduce((sum, x) => sum + x.km, 0);
+      const strengthH = months.reduce((sum, x) => sum + x.strengthH, 0);
+      const runDays = months.reduce((sum, x) => sum + x.runDays, 0);
+      document.getElementById('monthlySummary').textContent =
+        `近 12 个月跑量 ${fmtN(totalKm)} km · 月均 ${fmtN(totalKm / 12)} km · 力量 ${fmtN(strengthH)} h · 跑步 ${runDays} 天`;
+
+      const trend = paceHrTrend(12);
+      const latest = trend.filter(x => x.pace !== null).pop();
+      let paceSummary = '近 12 周没有 E跑/长跑记录';
+      if (latest) {
+        const prefix = latest.weekStart === getWeekDates(0)[0]
+          ? '本周 E跑/长跑 ' : `最近有 E跑/长跑的一周（${latest.label}）：`;
+        let m = Math.floor(latest.pace);
+        let ss = Math.round((latest.pace - m) * 60);
+        if (ss === 60) { m += 1; ss = 0; }
+        paceSummary = `${prefix}${fmtN(latest.km)} km · 配速 ${m}'${String(ss).padStart(2, '0')}" · 心率 ${latest.hr ?? '—'}`;
+      }
+      document.getElementById('paceHrSummary').textContent = paceSummary;
+
+      const cells = heatmapData(53);
+      const box = document.getElementById('heatmap');
+      box.innerHTML = cells.map(c => '<i class="hm hm-' + c.level + '" title="' + c.date
+        + (c.level === 'x' ? '' : c.km > 0 ? ' ' + fmtN(c.km) + ' km' : ' 休息') + '"></i>').join('');
+      box.scrollLeft = box.scrollWidth;
+      let yearKm = 0, days = 0, streak = 0, longest = 0;
+      for (const c of cells) {
+        if (c.level === 'x') break;
+        yearKm += c.km;
+        if (c.km > 0) {
+          days++;
+          streak++;
+          longest = Math.max(longest, streak);
+        } else {
+          streak = 0;
+        }
+      }
+      document.getElementById('heatmapSummary').textContent =
+        `近一年跑量 ${fmtN(yearKm)} km · 跑步 ${days} 天 · 最长连续 ${longest} 天`;
+
+      if (typeof Chart === 'undefined') return;
+      function draw(key, type, rows, datasets) {
+        const ctx = document.getElementById(key + 'Chart').getContext('2d');
+        if (charts[key]) charts[key].destroy();
+        const isVolume = type === 'bar';
+        const rightColor = datasets.find(d => d.yAxisID === 'y1').borderColor;
+        charts[key] = new Chart(ctx, {
+          type,
+          data: { labels: rows.map(x => x.label), datasets },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { position: 'bottom', labels: { color: '#94A3B8', boxWidth: 14 } } },
+            scales: {
+              x: { grid: { display: false }, ticks: { color: '#94A3B8' } },
+              y: { beginAtZero: isVolume, reverse: !isVolume, grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94A3B8' } },
+              y1: { position: 'right', beginAtZero: isVolume, grid: { drawOnChartArea: false }, ticks: { color: rightColor } }
+            }
+          }
+        });
+      }
+      const greenBar = { backgroundColor: 'rgba(0,210,106,0.6)', borderColor: '#00D26A', borderWidth: 1, borderRadius: 3 };
+      draw('planVsActual', 'bar', weeks, [
+        { label: '计划 (km)', data: weeks.map(x => x.planKm > 0 ? x.planKm : null),
+          backgroundColor: 'rgba(59,130,246,0.55)', borderColor: '#3B82F6', borderWidth: 1, borderRadius: 3 },
+        { label: '实际 (km)', data: weeks.map(x => x.actualKm), ...greenBar },
+        { label: '完成率 (%)', type: 'line', data: weeks.map(x => x.planKm > 0 ? x.kmPct : null), yAxisID: 'y1',
+          borderColor: '#F59E0B', backgroundColor: '#F59E0B', tension: 0.3, pointRadius: 3 }
+      ]);
+      draw('monthly', 'bar', months, [
+        { label: '跑量 (km)', data: months.map(x => x.km), ...greenBar },
+        { label: '力量 (h)', type: 'line', data: months.map(x => x.strengthH), yAxisID: 'y1',
+          borderColor: '#A855F7', backgroundColor: '#A855F7' }
+      ]);
+      draw('paceHr', 'line', trend, [
+        { label: '配速 (min/km)', data: trend.map(x => x.pace), borderColor: '#3B82F6', backgroundColor: '#3B82F6' },
+        { label: '心率 (bpm)', data: trend.map(x => x.hr), yAxisID: 'y1', borderColor: '#FF6B35', backgroundColor: '#FF6B35' }
+      ]);
     }
 
     function generateWeeklyReport(trainings, recoveries, totalDistance) {
@@ -5829,7 +6025,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.34.0', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.35.0', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -5839,18 +6035,82 @@
       const b = document.getElementById('importBox');
       b.style.display = b.style.display === 'none' ? 'block' : 'none';
     }
+    const IMPORT_KEY_RULES = {
+      marathon_training_records: 'array',
+      marathon_injury_records: 'array',
+      marathon_recovery_records: 'array',
+      marathon_mental_records: 'array',
+      marathon_diet_records: 'array',
+      marathon_body_records: 'array',
+      marathon_goals: 'array',
+      marathon_week_plan: 'object',
+      marathon_plan_history: 'object',
+      marathon_decoupling_records: 'array',
+      marathon_weekly_reports: 'array',
+      marathon_plan_done: 'object',
+      marathon_day_notes: 'object',
+      marathon_week_overrides: 'object',
+      marathon_checkins: 'array',
+      marathon_weekly_settings: 'object',
+      [STORAGE_KEYS.syncStatus]: 'object'
+    };
+
     function importAllData() {
       const raw = document.getElementById('importText').value.trim();
       if (!raw) { showToast('请先粘贴备份内容', 'error'); return; }
       try {
         const pkg = JSON.parse(raw);
-        const data = pkg.data || pkg;
-        if (typeof data !== 'object' || !data) throw new Error('bad');
-        let n = 0;
-        Object.keys(data).forEach(k => {
-          if (k.startsWith('marathon_')) { localStorage.setItem(k, JSON.stringify(data[k])); n++; }
-        });
-        showToast(`已恢复 ${n} 类数据，即将刷新`, 'success');
+        const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+        const data = isObject(pkg) && Object.prototype.hasOwnProperty.call(pkg, 'data') ? pkg.data : pkg;
+        if (!isObject(data)) throw new Error('bad');
+
+        // 先校验全部已知键，避免写入部分数据后才发现格式错误。
+        const validKeys = [];
+        const invalidKeys = [];
+        let ignored = 0;
+        for (const key of Object.keys(data)) {
+          if (!Object.prototype.hasOwnProperty.call(IMPORT_KEY_RULES, key)) {
+            ignored++;
+            continue;
+          }
+          const value = data[key];
+          const valid = IMPORT_KEY_RULES[key] === 'array' ? Array.isArray(value) : isObject(value);
+          if (valid) validKeys.push(key);
+          else invalidKeys.push(key);
+        }
+        if (invalidKeys.length) {
+          showToast(`数据格式错误，未导入：${invalidKeys.slice(0, 3).join('、')}`, 'error');
+          return;
+        }
+        if (!validKeys.length) {
+          showToast('没有可恢复的已知数据', 'error');
+          return;
+        }
+
+        const oldValues = new Map();
+        const written = [];
+        try {
+          for (const key of validKeys) oldValues.set(key, localStorage.getItem(key));
+          for (const key of validKeys) {
+            localStorage.setItem(key, JSON.stringify(data[key]));
+            written.push(key);
+          }
+        } catch (e) {
+          let rollbackFailed = false;
+          for (const key of written.reverse()) {
+            const oldValue = oldValues.get(key);
+            try {
+              if (oldValue === null) localStorage.removeItem(key);
+              else localStorage.setItem(key, oldValue);
+            } catch {
+              rollbackFailed = true;
+            }
+          }
+          showToast(rollbackFailed ? '写入失败，部分数据未能回滚' : '写入失败，已回滚；可能是存储空间不足', 'error');
+          return;
+        }
+        const ignoredMsg = ignored ? `，忽略 ${ignored} 个未知键` : '';
+        showToast(`已恢复 ${validKeys.length} 类数据${ignoredMsg}，即将刷新`, 'success');
         setTimeout(() => location.reload(), 1200);
       } catch (e) {
         showToast('内容格式不对，请完整粘贴备份 JSON', 'error');
@@ -7918,10 +8178,15 @@
     function renderWeeklyCompare(dates) {
       const w = planCompareWeek(dates);
       const lines = [];
+      let distanceHtml = '';
       if (!w.hasPlan) {
         if (w.actualKm > 0) lines.push('实际跑量：' + fmtN(w.actualKm) + ' km');
       } else {
-        if (w.planKm > 0) lines.push('跑量：计划 ' + fmtN(w.planKm) + ' km → 实际 ' + fmtN(w.actualKm) + ' km（' + w.kmPct + '%）');
+        if (w.planKm > 0) {
+          const distance = '跑量：计划 ' + fmtN(w.planKm) + ' km → 实际 ' + fmtN(w.actualKm) + ' km（' + w.kmPct + '%）';
+          distanceHtml = '<div class="pc-line">' + esc(distance) + '</div>'
+            + '<div class="pc-note">计划跑量只含有距离目标的跑日；间歇/节奏等质量课按课次计</div>';
+        }
         if (w.items.total) {
           const parts = [];
           for (const [name, count] of [['跑', w.run], ['力量', w.strength], ['交叉', w.cross]]) {
@@ -7939,6 +8204,7 @@
       }
       const head = w.hasPlan ? '本周整体：<b>' + esc(w.overall) + '</b>' : '本周无课表';
       document.getElementById('weeklyCompare').innerHTML = '<div class="pc-head">' + head + '</div>'
+        + distanceHtml
         + lines.map(line => '<div class="pc-line">' + esc(line) + '</div>').join('')
         + '<div class="pc-days">' + w.days.map((day, i) =>
           '<div class="pc-day"><span class="pc-date">周' + esc(getDayName(i)) + '</span><span>'
