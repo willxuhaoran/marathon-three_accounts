@@ -1461,6 +1461,8 @@
       background: var(--primary); color: #0F172A; font-weight: 700; border: none;
       border-radius: 8px; padding: 9px 14px; cursor: pointer; font-size: 13.5px; white-space: nowrap;
     }
+    .health-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 0;border-top:1px dashed var(--surface-lighter);white-space:normal;word-break:break-word}
+    .health-row button{font-size:11px;padding:3px 9px}
     .dc-result { margin-top: 10px; font-size: 14px; line-height: 1.6; }
     .dc-good { color: var(--primary); font-weight: 700; }
     .dc-warn { color: var(--warning); font-weight: 700; }
@@ -1565,7 +1567,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.33.1</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.33.2</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -3782,6 +3784,8 @@
       renderSyncCard();
       renderPlanCompare();
       renderTodayPlanCard(getDateStr());
+      const healthBox = document.getElementById('healthBox');
+      if (healthBox && healthBox.style.display !== 'none') renderHealthReport();
     }
 
     // Generate Daily Analysis
@@ -4996,19 +5000,9 @@
 
     // 取某天的课表（原文优先）
     function getPlanForDate(date) {
-      const curWeek = getWeekDates(0)[0];
-      const hist = planHistoryForDisplay();
-      let plan = hist[curWeek] || null;
-      if (!plan) {
-        const cur = loadFromStorage('plan');
-        if (cur && cur.days && (!cur.weekStart || cur.weekStart === curWeek)) plan = cur;
-      }
-      if (!plan || !plan.days) return null;
-      const idx = getWeekDates(0).indexOf(date);
-      if (idx < 0) return null;
-      const raw = (plan.daysRaw && plan.daysRaw[idx]) || plan.days[idx] || '';
-      if (!raw) return null;
-      return { raw, type: guessPlanType(raw), types: guessPlanTypes(raw) };
+      const info = planInfoForDate(date);
+      if (!info || !info.raw) return null;
+      return { raw: info.raw, type: info.types[0] || '', types: info.types, targets: info.targets };
     }
 
     // 从课表原文解析目标距离/时长
@@ -5049,18 +5043,39 @@
       const day = plan.days[idx] || '';
       const raw = String(plan.daysRaw?.[idx] || day);
       const trimmed = raw.trim();
-      const rest = !trimmed || /^休息/.test(trimmed);
-      const types = rest ? ['休息日'] : guessPlanTypes(raw);
-      if (!rest && /交叉训练|交叉/.test(raw) && !types.includes('交叉训练')) types.push('交叉训练');
-      if (!types.length && /力量|核心|hyrox|体能/i.test(raw)) types.push('力量训练');
+      const rest = !trimmed || /^(?:全部|团队|组别|[-–—]|\s)*休息/.test(trimmed);
+      const types = rest ? ['休息日'] : [];
 
       const compact = value => {
         const m = String(value).match(/^(.+?)-(\d+(?:\.\d+)?)-(\d+)$/);
         return m && { distance: num(m[2]), duration: num(m[3]) };
       };
-      let targets = compact(raw) || parsePlanTargets(raw);
-      if (!targets.distance && !targets.duration) targets = compact(day) || targets;
-      return { raw, rest, types, targets: { distance: 0, duration: 0, ...targets } };
+      const targetsByKind = {
+        run: { distance: 0, duration: 0 },
+        strength: { distance: 0, duration: 0 },
+        cross: { distance: 0, duration: 0 }
+      };
+      const hasGoal = t => t.distance || t.duration;
+      const firstGoal = () => [targetsByKind.run, targetsByKind.strength, targetsByKind.cross].find(hasGoal);
+      function assignGoal(tps, tg) {
+        const kind = tps.some(t => RUN_TYPES.includes(t)) ? 'run'
+          : tps.includes('力量训练') ? 'strength' : tps.includes('交叉训练') ? 'cross' : '';
+        if (!kind || !tg || hasGoal(targetsByKind[kind])) return;
+        targetsByKind[kind] = { distance: kind === 'strength' ? 0 : tg.distance || 0, duration: tg.duration || 0 };
+      }
+      if (!rest) {
+        const items = raw.split(/\s*[+＋]\s*|\s+-\s+|。\s*|\n+/).map(s => s.trim()).filter(Boolean);
+        for (const item of items) {
+          const tps = guessPlanTypes(item);
+          if (/交叉训练|交叉(?!步|韧带)/.test(item) && !tps.includes('交叉训练')) tps.push('交叉训练');
+          if (/力量|核心|hyrox|体能/i.test(item) && !tps.includes('力量训练')) tps.push('力量训练');
+          for (const t of tps) if (t !== '休息日' && !types.includes(t)) types.push(t);
+          assignGoal(tps, compact(item) || parsePlanTargets(item));
+        }
+        if (!firstGoal()) assignGoal(types, compact(day));
+      }
+      const targets = firstGoal() || { distance: 0, duration: 0 };
+      return { raw, rest, types, targets, targetsByKind };
     }
 
     function rawTrainingRecords() {
@@ -5111,13 +5126,13 @@
       const runType = types.find(type => RUN_TYPES.includes(type));
       const runName = [...new Set(runs.map(t => t.type).filter(Boolean))].join('＋') || '跑';
       const items = [], planned = [], performed = [], trained = [];
-      // 按主项优先级加入，只有首项使用数值目标，副项只核对有无。
+      // 分项目对照，兼容仅提供首项目标的旧课表信息。
       function compare(kind, planName, actualName, present, amount) {
         const desc = fmtDD(amount.km, amount.dur) || (kind === 'strength' ? '' : '已记录');
         const recorded = actualName + (desc ? ' ' + desc : '');
         if (present) trained.push(recorded);
         if (!planName) return;
-        const target = items.length ? { distance: 0, duration: 0 } : { ...info.targets };
+        const target = { distance: 0, duration: 0, ...(info.targetsByKind?.[kind] || (!items.length && info.targets)) };
         if (kind === 'strength') target.distance = 0;
         let ratio = null;
         if (present && target.distance > 0) ratio = amount.km / target.distance;
@@ -5268,14 +5283,21 @@
       // 当天尚无记录：按课表预填类型/距离/时长，记录 = 对照计划写执行
       if (!p.rest && !dayRecs.length && !skipPrefill) {
         const targets = p.targets;
+        let prefilled = false;
         if (type && !document.getElementById('trainingType').value) {
           document.getElementById('trainingType').value = type;
           renderTypeTip.call(document.getElementById('trainingType'));
+          prefilled = true;
         }
-        if (targets.distance && !document.getElementById('trainingDistance').value)
+        if (targets.distance && !document.getElementById('trainingDistance').value) {
           document.getElementById('trainingDistance').value = targets.distance;
-        if (targets.duration && !document.getElementById('trainingDuration').value)
+          prefilled = true;
+        }
+        if (targets.duration && !document.getElementById('trainingDuration').value) {
           document.getElementById('trainingDuration').value = targets.duration;
+          prefilled = true;
+        }
+        if (prefilled) renderAutoSummary();
       }
       renderPlanCompare();
     }
@@ -5396,7 +5418,7 @@
     function guessPlanTypes(text) {
       if (!text) return [];
       const rules = [
-        [/间歇|重复|变速/, '间歇跑'],
+        [/间歇|重复|变速|速度训练/, '间歇跑'],
         [/节奏|tempo/i, '节奏跑'],
         [/力量|核心|技术练习|hyrox|体能训练/i, '力量训练'],
         [/骑行|游泳|划船|椭圆|单车|桨板/i, '交叉训练'],
@@ -5507,30 +5529,86 @@
                     ['marathon_recovery_records', ['fatigue','sleepQuality','sleepHours','restingHR','hrv']],
                     ['marathon_body_records', ['weight','morningWeight','eveningWeight']],
                     ['marathon_injury_records', ['severity']]];
-      const issues = [];
       let fixed = 0;
       keys.forEach(([storeKey, fields]) => {
         let arr;
         try { arr = JSON.parse(localStorage.getItem(storeKey) || '[]'); } catch (e) { return; }
         if (!Array.isArray(arr)) return;
+        const before = fixed;
         arr.forEach(r => fields.forEach(k => {
           if (r && r[k] !== undefined && r[k] !== null && typeof r[k] !== 'number') {
-            issues.push(`${r.date || '?'} ${r.type || r.bodyPart || ''}：${k} = "${String(r[k]).slice(0, 30)}"（${typeof r[k]}）`);
             r[k] = num(r[k]); fixed++;
           }
         }));
-        if (fixed) localStorage.setItem(storeKey, JSON.stringify(arr));
+        if (fixed > before) localStorage.setItem(storeKey, JSON.stringify(arr));
       });
-      const report = fixed
-        ? `🩺 体检结果：发现并修复 ${fixed} 处异常字段\n${issues.slice(0, 15).join('\n')}${issues.length > 15 ? `\n…共 ${issues.length} 处` : ''}`
-        : '🩺 体检通过：所有数值字段类型正常，没有发现异常 ✅';
+      // 主动体检时在各视图刷新后统一扫描一次，保留本次修复计数。
       const box = document.getElementById('healthBox');
-      if (box) { box.style.display = 'block'; box.textContent = report + '\n（长按可复制这段报告）'; }
+      if (box) box.style.display = 'none';
       loadTodayData(getRecordDate()); loadRecords(); loadWeekPlan(); renderAnalysis();
       const wkTab = document.getElementById('tab-weekly');
       if (wkTab && wkTab.classList.contains('active')) renderWeekly(weeklyOffset);
-      showToast(fixed ? `已修复 ${fixed} 处数据异常` : '体检通过，无异常', 'success');
+      const issues = renderHealthReport(fixed);
+      showToast(fixed ? '已修复 ' + fixed + ' 处异常字段'
+        : (issues.length ? '体检完成：' + issues.length + ' 条需要你确认' : '体检通过，无异常'), 'success');
     }
+
+    function renderHealthReport(fixed = 0) {
+      const today = getDateStr();
+      const issues = [], seen = new Map();
+      // 抵消浮点减法误差，恰好相差 0.05km 或 1min 不算重复。
+      const within = (a, b, limit) =>
+        Math.abs(a - b) + Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), limit) < limit;
+      let strengthTotal = 0, bigN = 0, bigMin = 0;
+      for (const t of trainingForDisplay()) {
+        const dur = num(t.duration), km = num(t.distance);
+        const strength = Math.max(num(t.strengthDuration), t.type === '力量训练' ? dur : 0);
+        const longest = Math.max(dur, num(t.strengthDuration));
+        strengthTotal += strength;
+        const key = `${t.date}|${t.type}`;
+        const earlier = seen.get(key) || [];
+        let reason = '';
+        if (t.date > today) reason = '日期在未来';
+        else if (strength >= 120) {
+          reason = `力量 ${strength}min（≥2 小时，可能是表没摘）`;
+          bigN++;
+          bigMin += strength;
+        } else if (longest >= 300) reason = `单次时长 ${longest}min（≥5 小时）`;
+        else if (isRunRecord(t) && !(km > 0) && dur > 0) reason = `距离 0km（${dur}min）`;
+        else if (earlier.some(r => within(r.km, km, 0.05) && within(r.dur, dur, 1)))
+          reason = '疑似重复（同类型同距离同时长）';
+        earlier.push({ km, dur });
+        seen.set(key, earlier);
+        if (reason) issues.push({ t, reason });
+      }
+      issues.sort((a, b) => String(b.t.date).localeCompare(String(a.t.date))
+        || String(a.t.id || '').localeCompare(String(b.t.id || '')));
+      const lines = [fixed ? `🩺 数值字段：发现并修复 ${fixed} 处异常字段` : '🩺 数值字段：类型正常 ✅'];
+      if (issues.length) {
+        lines.push(`⚠️ 可能录错的内容：${issues.length} 条（不自动改，确认后改/删）`);
+        if (bigN) {
+          const pct = Math.round(bigMin / strengthTotal * 100);
+          lines.push(`力量合计 ${(strengthTotal / 60).toFixed(1)}h；其中 ≥2h 的 ${bigN} 条共 ${(bigMin / 60).toFixed(1)}h（占 ${pct}%）`);
+        }
+      } else lines.push('内容检查：没有发现明显异常 ✅');
+      const rows = issues.slice(0, 40).map(({ t, reason }) => {
+        const safeId = String(t.id||'').replace(/[^A-Za-z0-9_-]/g,'');
+        const buttons = safeId
+          ? `<button class="dc-btn" onclick="editHealthRecord('${safeId}')">修改</button>`
+            + `<button class="dc-btn" onclick="deleteHealthRecord('${safeId}')">删除</button>`
+          : '';
+        return `<div class="health-row">${esc(t.date)} · ${esc(t.type)} · ${esc(reason)}${buttons}</div>`;
+      });
+      const box = document.getElementById('healthBox');
+      if (box) {
+        box.innerHTML = lines.join('\n') + rows.join('') + (issues.length > 40 ? `…另有 ${issues.length - 40} 条` : '');
+        box.style.display = 'block';
+      }
+      return issues;
+    }
+
+    function editHealthRecord(id) { startEditRecord(id); }
+    function deleteHealthRecord(id) { deleteRecord('training', id); }
 
     // 强制刷新：注销 Service Worker + 清缓存 + 带时间戳重载（解决旧版本缓存）
     async function forceRefreshApp() {
@@ -5557,7 +5635,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.33.1', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.33.2', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
