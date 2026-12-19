@@ -1550,6 +1550,12 @@
     #backfillResult { white-space:pre-line; line-height:1.8; }
     #backfillResult:empty, #backfillError:empty { display:none; }
     #backfillConfirm:disabled { background:#4B5563; color:#9CA3AF; border-color:transparent; opacity:1; cursor:not-allowed; }
+    #planHistoryModal { font-size:14px; overflow-wrap:anywhere; }
+    #planHistoryFile { display:block; max-width:100%; margin:12px 0; color-scheme:dark; }
+    #planHistoryPreview { white-space:pre-line; line-height:1.8; }
+    #planHistoryPreview:empty { display:none; }
+    #planHistoryInput { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; }
+    #planHistoryConfirm:disabled { background:#4B5563; color:#9CA3AF; cursor:not-allowed; }
     #oneLineCard .ck-muted { font-size:12px; }
     #oneLineInput, #syncKeyInput { flex:1; min-width:0; font-size:16px; }
     #oneLinePreview { line-height:1.8; }
@@ -1567,7 +1573,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.33.2</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.34.0</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -2354,6 +2360,10 @@
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
           导入训练计划
         </button>
+        <button class="btn btn-secondary" onclick="openPlanHistoryImport()" style="margin-top: 10px;">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+          📚 导入历史课表（多周）
+        </button>
       </div>
 
       <!-- Settings Tab -->
@@ -2496,6 +2506,26 @@
             <button class="ck-choice" onclick="backfillPreview()">预览</button>
             <button class="dc-btn" id="backfillConfirm" onclick="backfillConfirm()" disabled>确认写入</button>
             <button class="ck-choice" onclick="closeBackfill()">取消</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-overlay" id="planHistoryModal" role="dialog" aria-modal="true" aria-labelledby="planHistoryTitle">
+      <div class="modal">
+        <div class="modal-header">
+          <span class="modal-title" id="planHistoryTitle">导入历史课表</span>
+          <button class="modal-close" aria-label="关闭" onclick="closePlanHistoryImport()">✕</button>
+        </div>
+        <div class="modal-body">
+          <p class="ck-muted">按周粘贴旧课表：每行一周 → 周一日期|周一|周二|周三|周四|周五|周六|周日（7 天，空=休息）。也可粘贴 JSON 或选 .txt/.json 文件。只补没有的周，已有周不覆盖。</p>
+          <input type="file" id="planHistoryFile" accept=".txt,.json,text/plain,application/json" onchange="onPlanHistoryFile()">
+          <textarea class="form-input" id="planHistoryInput" rows="7" placeholder="2026-08-24|E跑 13km|节奏跑 30′×2组|E跑 15km + 力量训练|长跑 15.5km|休息|长跑 25km|力量训练"></textarea>
+          <div class="dg-block" id="planHistoryPreview" aria-live="polite"></div>
+          <div class="ck-actions">
+            <button class="ck-choice" onclick="planHistoryPreview()">预览</button>
+            <button class="dc-btn" id="planHistoryConfirm" onclick="planHistoryConfirm()" disabled>确认导入</button>
+            <button class="ck-choice" onclick="closePlanHistoryImport()">取消</button>
           </div>
         </div>
       </div>
@@ -5507,6 +5537,170 @@
       showToast('训练计划已导入', 'success');
     }
 
+    // 历史课表导入：预览只保留待补的周，确认时再次检查已有课表。
+    let planHistoryPending = [];
+    let planHistoryReader = null;
+
+    function planWeekStartOf(date) {
+      const monday = new Date(date + 'T12:00:00');
+      monday.setDate(monday.getDate() - (monday.getDay() + 6) % 7);
+      return getDateStr(monday);
+    }
+
+    function parsePlanHistoryText(text) {
+      const source = String(text || '');
+      const raw = source.trim();
+      if (!raw) return { weeks: [], errors: ['没有内容'] };
+      const errors = [];
+      const byWeek = new Map();
+
+      function addWeek(label, dateKey, days) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || digestAddDays(dateKey, 0) !== dateKey) {
+          errors.push(label + '：日期无效（' + dateKey + '）');
+          return;
+        }
+        const weekStart = planWeekStartOf(dateKey);
+        byWeek.set(weekStart, { weekStart, days: days.map(x => String(x ?? '').trim()) });
+      }
+
+      // 识别 JSON 对象，也为误贴的数组和单个 JSON 值给出格式提示。
+      let json;
+      const container = raw.startsWith('{') || raw.startsWith('[');
+      if (container || raw.startsWith('"') || !raw.includes('|')) {
+        try { json = JSON.parse(raw); }
+        catch {
+          if (container) return { weeks: [], errors: ['JSON 解析失败'] };
+        }
+      }
+      if (json !== undefined) {
+        if (!json || typeof json !== 'object' || Array.isArray(json)) {
+          return { weeks: [], errors: ['JSON 需要 {"周一日期": [7 天课表]} 形式'] };
+        }
+        for (const [key, value] of Object.entries(json)) {
+          const label = 'JSON ' + key;
+          const days = Array.isArray(value) ? value : value?.days;
+          if (!Array.isArray(days)) errors.push(label + '：需要 7 天课表');
+          else if (days.length !== 7) errors.push(label + '：需要 7 天课表（现在 ' + days.length + ' 天）');
+          else addWeek(label, key, days);
+        }
+      } else {
+        source.split(/\r?\n/).forEach((line, i) => {
+          line = line.trim();
+          if (!line || line.startsWith('#') || line.startsWith('//')) return;
+          const label = '第 ' + (i + 1) + ' 行';
+          const cells = line.split('|').map(s => s.trim());
+          if (cells.length > 8) return errors.push(label + '：超过 7 天');
+          if (cells.length < 2) return errors.push(label + '：缺少日期或课表');
+          const days = cells.slice(1, 8);
+          while (days.length < 7) days.push('');
+          addWeek(label, cells[0], days);
+        });
+      }
+      const weeks = [...byWeek.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+      return { weeks, errors };
+    }
+
+    function updatePlanHistoryPreview(message, add) {
+      planHistoryPending = add;
+      document.getElementById('planHistoryPreview').textContent = message;
+      const btn = document.getElementById('planHistoryConfirm');
+      btn.disabled = !add.length;
+      btn.textContent = add.length ? '确认导入（' + add.length + ' 周）' : '确认导入';
+    }
+
+    function planHistoryPreview() {
+      const parsed = parsePlanHistoryText(document.getElementById('planHistoryInput').value);
+      const hist = planHistoryForDisplay();
+      const existing = parsed.weeks.filter(w => hist[w.weekStart]);
+      const add = parsed.weeks.filter(w => !hist[w.weekStart]);
+      const lines = [];
+      if (add.length) {
+        lines.push('将导入 ' + add.length + ' 周（' + add[0].weekStart + ' ～ ' + add[add.length - 1].weekStart + '）'
+          + (existing.length ? '；跳过已有 ' + existing.length + ' 周（保留现有课表）' : ''));
+      } else if (parsed.weeks.length) {
+        lines.push('没有可导入的新周' + (existing.length ? '（已有 ' + existing.length + ' 周）' : ''));
+      } else {
+        lines.push('没有识别到课表');
+      }
+      const errors = parsed.errors;
+      if (errors.length) {
+        lines.push('忽略 ' + errors.length + ' 处：' + errors.slice(0, 3).join('；')
+          + (errors.length > 3 ? ' …共 ' + errors.length + ' 处' : ''));
+      }
+      updatePlanHistoryPreview(lines.join('\n'), add);
+    }
+
+    function planHistoryConfirm() {
+      if (!planHistoryPending.length) {
+        showToast('先点「预览」确认要导入的周', 'error');
+        return;
+      }
+      const hist = planHistoryForDisplay();
+      let n = 0;
+      for (const w of planHistoryPending) {
+        if (hist[w.weekStart]) continue;
+        hist[w.weekStart] = { days: w.days, daysRaw: null, template: '历史课表' };
+        n++;
+      }
+      if (!n) {
+        showToast('这些周都已存在，没有导入', 'error');
+        closePlanHistoryImport();
+        return;
+      }
+      localStorage.setItem('marathon_plan_history', JSON.stringify(hist));
+      showToast('已导入 ' + n + ' 周历史课表', 'success');
+      loadWeekPlan();
+      renderTodayPlanCard(getDateStr());
+      renderDayPlan(getRecordDate(), true);
+      const wkTab = document.getElementById('tab-weekly');
+      if (wkTab && wkTab.classList.contains('active')) renderWeekly(weeklyOffset);
+      closePlanHistoryImport();
+    }
+
+    // 编辑文本或关闭弹窗后忽略上一次文件读取的回调。
+    function resetPlanHistoryPreview() {
+      planHistoryReader = null;
+      updatePlanHistoryPreview('', []);
+    }
+    document.getElementById('planHistoryInput').addEventListener('input', resetPlanHistoryPreview);
+
+    function openPlanHistoryImport() {
+      document.getElementById('planHistoryInput').value = '';
+      document.getElementById('planHistoryFile').value = '';
+      resetPlanHistoryPreview();
+      document.getElementById('planHistoryModal').classList.add('active');
+    }
+
+    function closePlanHistoryImport() {
+      planHistoryPending = [];
+      planHistoryReader = null;
+      document.getElementById('planHistoryModal').classList.remove('active');
+    }
+
+    function onPlanHistoryFile() {
+      const file = document.getElementById('planHistoryFile').files?.[0];
+      if (!file) return;
+      resetPlanHistoryPreview();
+      const failure = '读取文件失败，请改为粘贴文本';
+      if (typeof FileReader === 'undefined') return updatePlanHistoryPreview(failure, []);
+      try {
+        const reader = new FileReader();
+        planHistoryReader = reader;
+        reader.onload = () => {
+          if (reader !== planHistoryReader) return;
+          planHistoryReader = null;
+          document.getElementById('planHistoryInput').value = reader.result;
+          planHistoryPreview();
+        };
+        reader.onerror = () => {
+          if (reader === planHistoryReader) updatePlanHistoryPreview(failure, []);
+        };
+        reader.readAsText(file);
+      } catch {
+        updatePlanHistoryPreview(failure, []);
+      }
+    }
+
     // Toast
     /* ===== 微信环境检测 & 数据备份/恢复 ===== */
     const IS_WECHAT = /MicroMessenger/i.test(navigator.userAgent);
@@ -5635,7 +5829,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.33.2', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.34.0', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
