@@ -1468,6 +1468,10 @@
       background: var(--primary); color: #0F172A; font-weight: 700; border: none;
       border-radius: 8px; padding: 9px 14px; cursor: pointer; font-size: 13.5px; white-space: nowrap;
     }
+    .jump-chips { display:flex; gap:8px; margin:0 0 12px; flex-wrap:wrap; }
+    .jump-chips .dc-btn { font-size:12px; padding:6px 12px; background:var(--surface-light); color:var(--text-secondary); }
+    #section-training, #analysisBlock, #recordsBlock { scroll-margin-top: 148px; }
+    #analysisBlock { margin-top: 16px; }
     .health-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 0;border-top:1px dashed var(--surface-lighter);white-space:normal;word-break:break-word}
     .health-row button{font-size:11px;padding:3px 9px}
     .dc-result { margin-top: 10px; font-size: 14px; line-height: 1.6; }
@@ -1581,7 +1585,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.35.0</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.35.1</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -1807,6 +1811,12 @@
 
       <!-- Training Tab -->
       <div class="tab-content" id="tab-training">
+        <div class="jump-chips">
+          <button class="dc-btn" onclick="jumpTo('section-training')">📅 录入</button>
+          <button class="dc-btn" onclick="jumpTo('analysisBlock')">📈 分析</button>
+          <button class="dc-btn" onclick="jumpTo('recordsBlock')">📜 历史</button>
+        </div>
+
         <!-- 智能识别（截图/文字） -->
         <div class="card" style="padding:18px;margin-bottom:16px">
           <h3 class="section-title">📥 训练数据导入</h3>
@@ -2188,16 +2198,7 @@
           保存今日记录
         </button>
 
-        <h3 class="section-title">📜 历史记录</h3>
-        <div class="filter-bar">
-          <button class="filter-btn active" data-filter="all" onclick="filterRecords('all')">全部</button>
-          <button class="filter-btn" data-filter="training" onclick="filterRecords('training')">训练</button>
-          <button class="filter-btn" data-filter="injury" onclick="filterRecords('injury')">伤病</button>
-          <button class="filter-btn" data-filter="recovery" onclick="filterRecords('recovery')">恢复</button>
-          <button class="filter-btn" data-filter="body" onclick="filterRecords('body')">体重</button>
-        </div>
-        <div id="recordsList"></div>
-
+        <div id="analysisBlock">
         <div class="date-nav">
           <button class="date-nav-btn" onclick="changeAnalysisWeek(-1)">
             <svg viewBox="0 0 24 24"><path d="M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6 1.41-1.41z"/></svg>
@@ -2278,6 +2279,19 @@
 
         <h3 class="section-title">周分析报告</h3>
         <div class="card" id="weeklyReport"></div>
+        </div>
+
+        <div id="recordsBlock">
+          <h3 class="section-title">📜 历史记录</h3>
+          <div class="filter-bar">
+            <button class="filter-btn active" data-filter="all" onclick="filterRecords('all')">全部</button>
+            <button class="filter-btn" data-filter="training" onclick="filterRecords('training')">训练</button>
+            <button class="filter-btn" data-filter="injury" onclick="filterRecords('injury')">伤病</button>
+            <button class="filter-btn" data-filter="recovery" onclick="filterRecords('recovery')">恢复</button>
+            <button class="filter-btn" data-filter="body" onclick="filterRecords('body')">体重</button>
+          </div>
+          <div id="recordsList"></div>
+        </div>
       </div>
 
       <!-- Weekly Tab -->
@@ -2818,6 +2832,7 @@
     // State
     let currentWeekOffset = 0;
     let currentFilter = 'all';
+    let recordsShowCount = 30;
     let selectedWater = 0;
     let charts = {};
     let editingRecordId = null; // 正在编辑的训练记录 id（null = 新增一条）
@@ -3906,6 +3921,11 @@
       `).join('');
     }
 
+    function jumpTo(id) {
+      const el = document.getElementById(id);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
     // 训练页：历史记录
     function loadRecords() {
       const trainings = trainingForDisplay();
@@ -3923,7 +3943,13 @@
       renderRecords(allRecords);
     }
 
+    function showMoreRecords() {
+      recordsShowCount += 50;
+      loadRecords();
+    }
+
     function filterRecords(filter) {
+      recordsShowCount = 30;
       currentFilter = filter;
       document.querySelectorAll('.filter-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.filter === filter);
@@ -3946,7 +3972,7 @@
         return;
       }
 
-      container.innerHTML = filteredRecords.map(record => {
+      const items = filteredRecords.slice(0, recordsShowCount).map(record => {
         if (record.recordType === 'training') {
           return `
             <div class="history-item">
@@ -4033,6 +4059,10 @@
         }
         return '';
       }).join('');
+      const remaining = filteredRecords.length - recordsShowCount;
+      container.innerHTML = items + (remaining > 0
+        ? `<button class="dc-btn" id="recordsMoreBtn" style="display:block;margin:10px auto 0;font-size:12px;padding:7px 14px" onclick="showMoreRecords()">显示更多（还有 ${remaining} 条）</button>`
+        : '');
     }
 
     function deleteRecord(type, id) {
@@ -6025,7 +6055,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.35.0', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.35.1', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
