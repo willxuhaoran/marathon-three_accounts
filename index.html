@@ -1470,7 +1470,7 @@
     }
     .jump-chips { display:flex; gap:8px; margin:0 0 12px; flex-wrap:wrap; }
     .jump-chips .dc-btn { font-size:12px; padding:6px 12px; background:var(--surface-light); color:var(--text-secondary); }
-    #section-training, #analysisBlock, #recordsBlock { scroll-margin-top: 148px; }
+    #section-training, #analysisBlock, #recordsBlock, .history-item { scroll-margin-top: 160px; }
     #analysisBlock { margin-top: 16px; }
     .health-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:5px 0;border-top:1px dashed var(--surface-lighter);white-space:normal;word-break:break-word}
     .health-row button{font-size:11px;padding:3px 9px}
@@ -1585,7 +1585,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.35.1</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.35.2</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -3944,8 +3944,11 @@
     }
 
     function showMoreRecords() {
+      const prev = recordsShowCount;
       recordsShowCount += 50;
       loadRecords();
+      const firstNew = document.querySelectorAll('#recordsList .history-item')[prev];
+      if (firstNew) firstNew.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     function filterRecords(filter) {
@@ -3955,6 +3958,7 @@
         btn.classList.toggle('active', btn.dataset.filter === filter);
       });
       loadRecords();
+      jumpTo('recordsBlock');
     }
 
     function renderRecords(records) {
@@ -4140,6 +4144,7 @@
     }
 
     function renderAnalysis() {
+      if (typeof Chart === 'undefined') showToast('图表库未加载，请检查网络后刷新', 'error');
       const weekDates = getWeekDates(currentWeekOffset);
       const weekLabel = currentWeekOffset === 0 ? '本周' : currentWeekOffset === 1 ? '下周' : `${Math.abs(currentWeekOffset)}周前`;
       document.getElementById('analysisWeekLabel').textContent = weekLabel;
@@ -4286,6 +4291,11 @@
       });
     }
 
+    document.getElementById('heatmap').addEventListener('click', e => {
+      const cell = e.target.closest && e.target.closest('.hm');
+      if (cell && cell.title) showToast(cell.title, 'success');
+    });
+
     function renderTrendCharts() {
       const weeks = weeklyPlanVsActual(12);
       const planned = weeks.filter(x => x.planKm > 0);
@@ -4302,7 +4312,7 @@
       const strengthH = months.reduce((sum, x) => sum + x.strengthH, 0);
       const runDays = months.reduce((sum, x) => sum + x.runDays, 0);
       document.getElementById('monthlySummary').textContent =
-        `近 12 个月跑量 ${fmtN(totalKm)} km · 月均 ${fmtN(totalKm / 12)} km · 力量 ${fmtN(strengthH)} h · 跑步 ${runDays} 天`;
+        `近 12 个月跑量 ${fmtN(totalKm)} km · 月均 ${fmtN(totalKm / 12)} km（按 12 个月） · 力量 ${fmtN(strengthH)} h · 跑步 ${runDays} 天`;
 
       const trend = paceHrTrend(12);
       const latest = trend.filter(x => x.pace !== null).pop();
@@ -4337,7 +4347,12 @@
       document.getElementById('heatmapSummary').textContent =
         `近一年跑量 ${fmtN(yearKm)} km · 跑步 ${days} 天 · 最长连续 ${longest} 天`;
 
-      if (typeof Chart === 'undefined') return;
+      if (typeof Chart === 'undefined') {
+        for (const id of ['planVsActualSummary', 'monthlySummary', 'paceHrSummary']) {
+          document.getElementById(id).textContent += '（图表库未加载，刷新重试）';
+        }
+        return;
+      }
       function draw(key, type, rows, datasets) {
         const ctx = document.getElementById(key + 'Chart').getContext('2d');
         if (charts[key]) charts[key].destroy();
@@ -5258,7 +5273,7 @@
     function getPlanForDate(date) {
       const info = planInfoForDate(date);
       if (!info || !info.raw) return null;
-      return { raw: info.raw, type: info.types[0] || '', types: info.types, targets: info.targets };
+      return { raw: info.raw, type: info.types[0] || '', types: info.types, targets: info.targets, targetsByKind: info.targetsByKind };
     }
 
     // 从课表原文解析目标距离/时长
@@ -5313,22 +5328,31 @@
       };
       const hasGoal = t => t.distance || t.duration;
       const firstGoal = () => [targetsByKind.run, targetsByKind.strength, targetsByKind.cross].find(hasGoal);
-      function assignGoal(tps, tg) {
-        const kind = tps.some(t => RUN_TYPES.includes(t)) ? 'run'
-          : tps.includes('力量训练') ? 'strength' : tps.includes('交叉训练') ? 'cross' : '';
+      const goalKind = tps => tps.some(t => RUN_TYPES.includes(t)) ? 'run'
+        : tps.includes('力量训练') ? 'strength' : tps.includes('交叉训练') ? 'cross' : '';
+      function assignGoal(kind, tg) {
         if (!kind || !tg || hasGoal(targetsByKind[kind])) return;
         targetsByKind[kind] = { distance: kind === 'strength' ? 0 : tg.distance || 0, duration: tg.duration || 0 };
       }
       if (!rest) {
         const items = raw.split(/\s*[+＋]\s*|\s+-\s+|。\s*|\n+/).map(s => s.trim()).filter(Boolean);
+        let lastKind = '';
         for (const item of items) {
           const tps = guessPlanTypes(item);
           if (/交叉训练|交叉(?!步|韧带)/.test(item) && !tps.includes('交叉训练')) tps.push('交叉训练');
           if (/力量|核心|hyrox|体能/i.test(item) && !tps.includes('力量训练')) tps.push('力量训练');
+          if (!tps.length) {
+            const minutes = item.match(/^(\d{2,3})\s*分钟$/);
+            if (minutes && lastKind && targetsByKind[lastKind].duration === 0) {
+              targetsByKind[lastKind].duration = Number(minutes[1]);
+            }
+            continue;
+          }
           for (const t of tps) if (t !== '休息日' && !types.includes(t)) types.push(t);
-          assignGoal(tps, compact(item) || parsePlanTargets(item));
+          lastKind = goalKind(tps);
+          assignGoal(lastKind, compact(item) || parsePlanTargets(item));
         }
-        if (!firstGoal()) assignGoal(types, compact(day));
+        if (!firstGoal()) assignGoal(goalKind(types), compact(day));
       }
       const targets = firstGoal() || { distance: 0, duration: 0 };
       return { raw, rest, types, targets, targetsByKind };
@@ -5812,6 +5836,7 @@
       } else {
         source.split(/\r?\n/).forEach((line, i) => {
           line = line.trim();
+          line = line.replace(/｜/g, '|').replace(/^\|+|\|+$/g, '').trim();
           if (!line || line.startsWith('#') || line.startsWith('//')) return;
           const label = '第 ' + (i + 1) + ' 行';
           const cells = line.split('|').map(s => s.trim());
@@ -5835,7 +5860,12 @@
     }
 
     function planHistoryPreview() {
-      const parsed = parsePlanHistoryText(document.getElementById('planHistoryInput').value);
+      const input = document.getElementById('planHistoryInput').value;
+      if (!input.trim()) {
+        updatePlanHistoryPreview('先粘贴课表文本（一行一周），或选择 .txt/.json 文件', []);
+        return;
+      }
+      const parsed = parsePlanHistoryText(input);
       const hist = planHistoryForDisplay();
       const existing = parsed.weeks.filter(w => hist[w.weekStart]);
       const add = parsed.weeks.filter(w => !hist[w.weekStart]);
@@ -5916,6 +5946,7 @@
           if (reader !== planHistoryReader) return;
           planHistoryReader = null;
           document.getElementById('planHistoryInput').value = reader.result;
+          document.getElementById('planHistoryFile').value = '';
           planHistoryPreview();
         };
         reader.onerror = () => {
@@ -5979,12 +6010,14 @@
       // 抵消浮点减法误差，恰好相差 0.05km 或 1min 不算重复。
       const within = (a, b, limit) =>
         Math.abs(a - b) + Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), limit) < limit;
+      const effDur = t => t.type === '力量训练' ? (num(t.strengthDuration) || num(t.duration)) : num(t.duration);
       let strengthTotal = 0, bigN = 0, bigMin = 0;
       for (const t of trainingForDisplay()) {
         const dur = num(t.duration), km = num(t.distance);
+        const effective = effDur(t);
         const strength = Math.max(num(t.strengthDuration), t.type === '力量训练' ? dur : 0);
         const longest = Math.max(dur, num(t.strengthDuration));
-        strengthTotal += strength;
+        if (String(t.date) <= today) strengthTotal += strength;
         const key = `${t.date}|${t.type}`;
         const earlier = seen.get(key) || [];
         let reason = '';
@@ -5995,9 +6028,9 @@
           bigMin += strength;
         } else if (longest >= 300) reason = `单次时长 ${longest}min（≥5 小时）`;
         else if (isRunRecord(t) && !(km > 0) && dur > 0) reason = `距离 0km（${dur}min）`;
-        else if (earlier.some(r => within(r.km, km, 0.05) && within(r.dur, dur, 1)))
+        else if (earlier.some(r => within(r.km, km, 0.05) && within(r.dur, effective, 1)))
           reason = '疑似重复（同类型同距离同时长）';
-        earlier.push({ km, dur });
+        earlier.push({ km, dur: effective });
         seen.set(key, earlier);
         if (reason) issues.push({ t, reason });
       }
@@ -6055,7 +6088,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.35.1', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.35.2', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -7870,7 +7903,7 @@
 
       const plan = getPlanForDate(dateStr);
       let planLine = '课表：' + digestPlanText(plan);
-      const planned = plan && parsePlanTargets(plan.raw).distance;
+      const planned = plan?.targetsByKind?.run?.distance || plan?.targets?.distance || 0;
       if (planned > 0) {
         const actual = sumRunKm(day);
         planLine += `；实际 ${actual.toFixed(1)} km（完成 ${Math.round(actual / planned * 100)}%）`;
