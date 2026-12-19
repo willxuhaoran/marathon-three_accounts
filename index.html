@@ -1547,7 +1547,7 @@
     #bfFrom { min-width:0; color-scheme:dark; font-size:16px; }
     #backfillResult { white-space:pre-line; line-height:1.8; }
     #backfillResult:empty, #backfillError:empty { display:none; }
-    #backfillConfirm:disabled { opacity:0.45; cursor:default; }
+    #backfillConfirm:disabled { background:#4B5563; color:#9CA3AF; border-color:transparent; opacity:1; cursor:not-allowed; }
     #oneLineCard .ck-muted { font-size:12px; }
     #oneLineInput, #syncKeyInput { flex:1; min-width:0; font-size:16px; }
     #oneLinePreview { line-height:1.8; }
@@ -1565,7 +1565,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.33.0</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.33.1</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -2487,6 +2487,7 @@
           <label><input type="radio" name="backfillRange" id="bfAll"> 全部历史</label>
           <label><input type="radio" name="backfillRange" id="bfCustom"> 自定义起始日</label>
           <input type="date" class="form-input" id="bfFrom" aria-label="自定义起始日">
+          <div class="ck-muted" id="bfRangeHint" aria-live="polite" style="margin-top:4px"></div>
           <div class="dg-block" id="backfillResult" aria-live="polite"></div>
           <div id="backfillError" role="alert"></div>
           <div class="ck-actions">
@@ -5556,7 +5557,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.33.0', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.33.1', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -6600,7 +6601,7 @@
     }
 
     // 预览只保存在弹窗内。切换范围、重试或关闭时，已发出的请求也随之失效。
-    var { openBackfill, closeBackfill, backfillRange, backfillPreview, backfillConfirm } = (() => {
+    var { openBackfill, closeBackfill, backfillRange, renderBackfillRange, backfillOnRangeChange, backfillPreview, backfillConfirm } = (() => {
       const el = id => document.getElementById(id);
       const result = el('backfillResult'), error = el('backfillError'), confirm = el('backfillConfirm');
       const noNew = '没有需要回填的新记录';
@@ -6611,8 +6612,9 @@
         pending = [];
         result.textContent = error.textContent = '';
         confirm.disabled = true;
+        confirm.textContent = '确认写入';
       }
-      for (const id of ['bfSeason', 'bf90', 'bfAll', 'bfCustom', 'bfFrom']) el(id).onchange = reset;
+      for (const id of ['bfSeason', 'bf90', 'bfAll', 'bfCustom', 'bfFrom']) el(id).onchange = backfillOnRangeChange;
       document.addEventListener('keydown', event => {
         if (event.key === 'Escape' && el('backfillModal').classList.contains('active')) closeBackfill();
       });
@@ -6625,6 +6627,8 @@
         el('bfFrom').value = start;
         el('backfillModal').classList.add('active');
         el('bfSeason').focus();
+        renderBackfillRange();
+        backfillPreview();
       }
 
       function closeBackfill() {
@@ -6643,6 +6647,19 @@
         }[choice];
         if (!/^\d{4}-\d{2}-\d{2}$/.test(oldest) || oldest > newest || digestAddDays(oldest, 0) !== oldest) return null;
         return { oldest, newest, label };
+      }
+
+      function renderBackfillRange() {
+        const range = backfillRange();
+        el('bfRangeHint').textContent = range
+          ? `将拉取：${range.oldest} ～ ${range.newest}（${range.label}）`
+          : '起始日期无效，请检查日期';
+        el('bfFrom').style.display = el('bfCustom').checked ? '' : 'none';
+      }
+
+      async function backfillOnRangeChange() {
+        renderBackfillRange();
+        return backfillPreview();
       }
 
       function readTraining(original = false) {
@@ -6671,6 +6688,7 @@
 
       async function backfillPreview() {
         reset();
+        renderBackfillRange();
         const range = backfillRange();
         if (!range) {
           error.textContent = '起始日期无效，请检查周报设置的赛季起始日，或换一个范围';
@@ -6716,11 +6734,15 @@
         ];
         if (conflicts) lines.push('冲突日期：' + [...dates].slice(0, 6).join('、') + (dates.size > 6 ? '…' : ''));
         result.textContent = lines.join('\n');
+        if (count > 0) confirm.textContent = '确认写入（' + count + ' 条）';
         confirm.disabled = !(count > 0);
       }
 
       function backfillConfirm() {
-        if (!pending.length) return;
+        if (!pending.length) {
+          showToast('先点「预览」确认要写入的条数', 'error');
+          return;
+        }
         const existing = readTraining(true);
         if (!existing) return;
         // 按同一份最新快照复核，保留同一天里不同的训练课。
@@ -6758,7 +6780,7 @@
         closeBackfill();
       }
 
-      return { openBackfill, closeBackfill, backfillRange, backfillPreview, backfillConfirm };
+      return { openBackfill, closeBackfill, backfillRange, renderBackfillRange, backfillOnRangeChange, backfillPreview, backfillConfirm };
     })();
 
     async function autoSyncWatchData(force, { connection } = {}) {
