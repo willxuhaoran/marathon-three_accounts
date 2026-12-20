@@ -1585,7 +1585,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.35.2</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.35.3</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -2383,7 +2383,11 @@
           添加新目标
         </button>
 
-        <h3 class="section-title">本周训练计划</h3>
+        <h3 class="section-title" style="display:flex;align-items:center;flex-wrap:wrap;row-gap:8px;margin-top:20px">
+          本周训练计划
+          <button id="undoPlanImportBtn" class="btn btn-secondary" style="display:none;width:auto;font-size:12px;padding:5px 10px;margin-left:8px" onclick="undoLastPlanImport()">↩️ 撤销上次导入</button>
+          <button id="clearWeekPlanBtn" class="btn btn-secondary" style="display:none;width:auto;font-size:12px;padding:5px 10px;margin-left:8px" onclick="clearCurrentWeekPlan()">🗑 清空本周课表</button>
+        </h3>
         <div id="weekPlanList"></div>
         <div class="plan-summary" id="planSummary" style="display: none;">
           <div class="plan-summary-item">
@@ -2652,6 +2656,7 @@
                 <button onclick="clearPdfUpload()" style="background: none; border: none; color: var(--danger); cursor: pointer;">删除</button>
               </div>
               <div id="parsedPlanPreview" style="font-size: 13px; color: var(--text-secondary);"></div>
+              <div class="ck-muted" style="font-size:13px">上传成功。请确认下方「应用到」是本周还是下周，再点导入。</div>
             </div>
           </div>
 
@@ -2749,15 +2754,13 @@
 
           <div style="margin-top:14px;display:flex;align-items:center;gap:10px">
             <label style="font-size:13px;color:var(--text-secondary);white-space:nowrap">应用到：</label>
-            <select class="form-input" id="planWeekChoice" style="flex:1">
+            <select class="form-input" id="planWeekChoice" style="flex:1" onchange="updatePlanImportLabel()">
               <option value="0">本周</option>
               <option value="1">下周</option>
             </select>
           </div>
-          <button class="btn btn-primary" onclick="importPlan()" style="margin-top: 16px;">
-            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
-            导入到本周
-          </button>
+          <div id="planImportWarn" class="ck-muted" style="display:none;color:#FCA5A5;margin-top:12px;font-size:13px;line-height:1.6"></div>
+          <button id="planImportBtn" class="btn btn-primary" onclick="importPlan()" style="margin-top:16px"></button>
         </div>
       </div>
     </div>
@@ -4604,7 +4607,7 @@
           </div>
         `;
         document.getElementById('planSummary').style.display = 'none';
-        return;
+        return updateWeekPlanActions(false);
       }
 
       let completedCount = 0;
@@ -4708,6 +4711,15 @@
         const training = dayRecs1.length ? Object.assign({}, dayRecs1[0], { distance: dayRecs1.reduce((s2, t2) => s2 + num(t2.distance), 0), duration: dayRecs1.reduce((s2, t2) => s2 + num(t2.duration), 0) }) : undefined;
         return plan && plan !== '休息' && (!training || training.distance === 0);
       }).length;
+      updateWeekPlanActions(true);
+    }
+
+    function updateWeekPlanActions(hasPlan) {
+      const last = lastPlanImport();
+      const undo = document.getElementById('undoPlanImportBtn');
+      undo.style.display = last ? 'flex' : 'none';
+      if (last) undo.textContent = `↩️ 撤销上次导入（${planUndoWeekText(last.weekStart)}）`;
+      document.getElementById('clearWeekPlanBtn').style.display = hasPlan ? 'flex' : 'none';
     }
 
     /* ===== 智能识别：截图 OCR + 文字解析 ===== */
@@ -5732,6 +5744,39 @@
       selectedTemplate = null;
       document.querySelectorAll('.plan-template-item').forEach(el => el.classList.remove('selected'));
       document.getElementById('customPlanSection').style.display = 'none';
+      updatePlanImportLabel();
+    }
+
+    function planMonthDay(date) {
+      return date.slice(5).replace('-', '/');
+    }
+
+    function planImportWeek(offset) {
+      const dates = getWeekDates(offset);
+      const label = offset === 1 ? '下周' : '本周';
+      const range = `${planMonthDay(dates[0])}–${planMonthDay(dates[6])}`;
+      return { weekStart: dates[0], label, title: `${label}（${range}）` };
+    }
+
+    function updatePlanImportLabel() {
+      const choice = document.getElementById('planWeekChoice');
+      const weeks = [planImportWeek(0), planImportWeek(1)];
+      choice.querySelectorAll('option').forEach((option, i) => option.textContent = weeks[i].title);
+      const { weekStart, label, title } = weeks[Number(choice.value)];
+      let current = planHistoryForDisplay()[weekStart];
+      if (!current) {
+        try {
+          const legacy = loadFromStorage('plan');
+          if (Array.isArray(legacy?.days) && legacy.days.length &&
+              (!legacy.weekStart || legacy.weekStart === weekStart)) current = legacy;
+        } catch { /* 忽略无法解析的旧课表 */ }
+      }
+      document.getElementById('planImportBtn').textContent =
+        `导入到${label}（${planMonthDay(weekStart)} 起）` + (current ? '· 将覆盖现有课表' : '');
+      const warn = document.getElementById('planImportWarn');
+      warn.style.display = current ? 'block' : 'none';
+      warn.textContent = current
+        ? `⚠️ ${title}已有课表（${current.template || '未命名课表'}），导入会覆盖；要导别的周请改「应用到」。导入后可在「周期」页撤销。` : '';
     }
 
     function closePlanModal() {
@@ -5773,18 +5818,73 @@
         weekPlan.template = '自定义计划';
       }
 
-      const choice = parseInt((document.getElementById('planWeekChoice') || {}).value || '0');
-      weekPlan.weekStart = getWeekDates(choice)[0];
+      const { weekStart, label, title } = planImportWeek(Number(document.getElementById('planWeekChoice').value));
+      weekPlan.weekStart = weekStart;
       // 课表按周存档：周报/记录按周取对应课表，互不覆盖
       const hist = JSON.parse(localStorage.getItem('marathon_plan_history') || '{}');
-      hist[weekPlan.weekStart] = { days: weekPlan.days, daysRaw: weekPlan.daysRaw || null, template: weekPlan.template };
+      const prev = hist[weekStart] || null;
+      // loadFromStorage 在缺键时返回 []，快照用 null 保留缺键状态。
+      const prevLegacy = localStorage.getItem(STORAGE_KEYS.plan) === null ? null : loadFromStorage('plan');
+      hist[weekStart] = { days: weekPlan.days, daysRaw: weekPlan.daysRaw || null, template: weekPlan.template };
       localStorage.setItem('marathon_plan_history', JSON.stringify(hist));
       saveToStorage('plan', weekPlan);
+      localStorage.setItem('marathon_plan_last_import', JSON.stringify({
+        weekStart, label, at: new Date().toISOString(), prev, prevLegacy, next: hist[weekStart]
+      }));
       closePlanModal();
+      showToast(`已导入到${title}${prev ? '，已覆盖原课表' : ''}；如导错可在「周期」页撤销`, 'success');
+      refreshPlanViews();
+    }
+
+    function lastPlanImport() {
+      try {
+        const last = JSON.parse(localStorage.getItem('marathon_plan_last_import'));
+        if (typeof last?.weekStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(last.weekStart)) return last;
+      } catch { /* 坏 JSON 与无效快照一并清理 */ }
+      localStorage.removeItem('marathon_plan_last_import');
+      return null;
+    }
+
+    function planUndoWeekText(weekStart, suffix = '') {
+      const label = weekStart === getWeekDates(0)[0] ? '本周' : weekStart === getWeekDates(1)[0] ? '下周' : '';
+      const date = planMonthDay(weekStart);
+      return label ? `${label} ${date}${suffix}` : `${date} 周`;
+    }
+
+    function undoLastPlanImport() {
+      const last = lastPlanImport();
+      if (!last) return showToast('没有可撤销的导入', 'error');
+      const { weekStart, prev, prevLegacy } = last;
+      const hist = JSON.parse(localStorage.getItem('marathon_plan_history') || '{}');
+      if (prev === null) delete hist[weekStart];
+      else hist[weekStart] = prev;
+      localStorage.setItem('marathon_plan_history', JSON.stringify(hist));
+      if (prevLegacy == null) localStorage.removeItem('marathon_week_plan');
+      else saveToStorage('plan', prevLegacy);
+      localStorage.removeItem('marathon_plan_last_import');
+      showToast(`已撤销上次导入（${planUndoWeekText(weekStart, ' 周')}）`, 'success');
+      refreshPlanViews();
+    }
+
+    function clearCurrentWeekPlan() {
+      const { weekStart, title } = planImportWeek(0);
+      if (!confirm(`清空${title}的课表？只影响本周，记录不受影响。`)) return;
+      const hist = JSON.parse(localStorage.getItem('marathon_plan_history') || '{}');
+      const legacy = loadFromStorage('plan');
+      delete hist[weekStart];
+      if (!legacy?.weekStart || legacy.weekStart === weekStart) localStorage.removeItem('marathon_week_plan');
+      localStorage.setItem('marathon_plan_history', JSON.stringify(hist));
+      if (lastPlanImport()?.weekStart === weekStart) localStorage.removeItem('marathon_plan_last_import');
+      showToast('已清空本周课表', 'success');
+      refreshPlanViews();
+    }
+
+    function refreshPlanViews() {
       loadWeekPlan();
       renderTodayPlanCard(getDateStr());
+      renderDayPlan(getRecordDate(), true);
       renderDigestCard();
-      showToast('训练计划已导入', 'success');
+      if (document.getElementById('tab-weekly').classList.contains('active')) renderWeekly(weeklyOffset);
     }
 
     // 历史课表导入：预览只保留待补的周，确认时再次检查已有课表。
@@ -6084,11 +6184,11 @@
     function exportAllData() {
       const keys = ['marathon_training_records', 'marathon_injury_records', 'marathon_recovery_records',
         'marathon_mental_records', 'marathon_diet_records', 'marathon_body_records', 'marathon_goals',
-        'marathon_week_plan', 'marathon_plan_history', 'marathon_decoupling_records', 'marathon_weekly_reports', 'marathon_plan_done', 'marathon_day_notes', 'marathon_week_overrides',
+        'marathon_week_plan', 'marathon_plan_history', 'marathon_plan_last_import', 'marathon_decoupling_records', 'marathon_weekly_reports', 'marathon_plan_done', 'marathon_day_notes', 'marathon_week_overrides',
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.35.2', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.35.3', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -6108,6 +6208,7 @@
       marathon_goals: 'array',
       marathon_week_plan: 'object',
       marathon_plan_history: 'object',
+      marathon_plan_last_import: 'object',
       marathon_decoupling_records: 'array',
       marathon_weekly_reports: 'array',
       marathon_plan_done: 'object',
