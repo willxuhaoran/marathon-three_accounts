@@ -1161,8 +1161,9 @@
 
     /* Quick Stats */
     .quick-stats {
-      display: flex;
-      gap: 12px;
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 6px;
       margin-top: 16px;
       padding-top: 16px;
       border-top: 1px solid var(--surface-light);
@@ -1171,7 +1172,7 @@
     .quick-stat {
       flex: 1;
       text-align: center;
-      padding: 12px;
+      padding: 12px 2px;
       background: var(--surface-light);
       border-radius: 10px;
     }
@@ -1585,7 +1586,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.35.4</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.0</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -1785,6 +1786,14 @@
             <div class="quick-stat">
               <div class="value" id="todaySleep">-</div>
               <div class="label">睡眠(小时)</div>
+            </div>
+            <div class="quick-stat">
+              <div class="value" id="todayRestingHR">-</div>
+              <div class="label">静息心率</div>
+            </div>
+            <div class="quick-stat">
+              <div class="value" id="todayHRV">-</div>
+              <div class="label">HRV</div>
             </div>
             <div class="quick-stat">
               <div class="value" id="todayWeight">-</div>
@@ -2058,6 +2067,10 @@
                   <option value="低">低</option>
                 </select>
               </div>
+              <div class="form-group full">
+                <label class="form-label" for="bodyBattery">身体电量（0-100，佳明）</label>
+                <input type="number" class="form-input" id="bodyBattery" placeholder="如 26" min="0" max="100" step="1">
+              </div>
             </div>
             <div class="form-group full">
               <label class="form-label">恢复与康复措施（可多选）</label>
@@ -2268,6 +2281,12 @@
           <div class="chart-header"><span class="chart-title">E跑/长跑 配速 &amp; 心率 · 近 12 周</span></div>
           <div class="chart-summary" id="paceHrSummary"></div>
           <div class="chart-wrapper"><canvas id="paceHrChart"></canvas></div>
+        </div>
+
+        <div class="chart-container">
+          <div class="chart-header"><span class="chart-title">静息心率 &amp; HRV · 近 12 周</span></div>
+          <div class="chart-summary" id="wellnessSummary"></div>
+          <div class="chart-wrapper"><canvas id="wellnessChart"></canvas></div>
         </div>
 
         <div class="chart-container">
@@ -2960,7 +2979,7 @@
         if (slider && valueDisplay) {
           slider.addEventListener('input', function () {
             if (id === 'trainingRpe') return setDraftRpe(this.value);
-            if (id === 'motivation' || id === 'dietQuality') this.dataset.touched = '1';
+            if (['motivation', 'dietQuality', 'fatigueLevel', 'sleepQuality'].includes(id)) this.dataset.touched = '1';
             valueDisplay.textContent = this.value;
           });
         }
@@ -3014,12 +3033,18 @@
       if (!r || typeof r !== 'object') return r;
       const numFields = {
         training: ['distance', 'duration', 'hr', 'rpe', 'strengthDuration', 'strengthHr', 'warmupKm', 'warmupMin', 'extraRunKm'],
-        recovery: ['fatigue', 'sleepQuality', 'sleepHours', 'restingHR', 'hrv'],
+        recovery: ['fatigue', 'sleepQuality', 'sleepHours', 'restingHR', 'hrv', 'bodyBattery'],
         body: ['weight', 'morningWeight', 'eveningWeight'],
         injury: ['severity'],
         diet: ['water', 'dietQuality']
       }[key] || [];
       numFields.forEach(k => {
+        if (k === 'bodyBattery') {
+          const value = typeof r[k] === 'string' && r[k].trim() ? Number(r[k]) : r[k];
+          r[k] = Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+          return;
+        }
+        if (key === 'recovery' && r[k] === '') r[k] = null;
         if (r[k] !== undefined && r[k] !== null && typeof r[k] !== 'number') r[k] = num(r[k]);
       });
       if (key === 'training' && typeof r.pace === 'string' && r.pace !== '') r.pace = num(r.pace);
@@ -3364,6 +3389,10 @@
       return { morningPain, nightPain, runPain, runPainDate: runPain === null ? '' : getDateStr(), focusPart, focusPain };
     }
 
+    function batteryValue(value) {
+      return /^\d{1,3}$/.test(value) && +value <= 100 ? +value : null;
+    }
+
     function parseBodyText(t) {
       const r = {};
       let m = t.match(/体重[^\d-]{0,3}(\d+(?:\.\d+)?)/);
@@ -3382,10 +3411,16 @@
         if (end) m = nap.slice(end.index + end[0].length).match(sleep);
       }
       if (m && +m[1] > 0 && +m[1] <= 16) r.sleepHours = +m[1];
-      m = t.match(/静息心率[^\d-]{0,4}(\d+)/);
+      m = t.match(/静息心率[^\d电-]{0,4}(\d+)/) || t.match(/静息[\s:：为]*(\d+)/);
       if (m && +m[1] >= 30 && +m[1] <= 120) r.restingHR = +m[1];
-      m = t.match(/HRV[^\d-]{0,4}(\d+)/i);
+      m = t.match(/HRV[^\d电-]{0,4}(\d+)/i);
       if (m && +m[1] >= 5 && +m[1] <= 300) r.hrv = +m[1];
+      const battery = t.match(/(?:身体)?电量[\s:：为]*(\d+)(?![\d.])/);
+      if (battery) {
+        const value = batteryValue(battery[1]);
+        if (value != null) r.bodyBattery = value;
+        return r;
+      }
       return Object.keys(r).length ? r : null;
     }
 
@@ -3411,7 +3446,7 @@
       const matches = [];
       for (const [kind, parse] of [['checkin', parseCheckinText], ['body', parseBodyText], ['injury', parseInjuryText]]) {
         const data = parse(t);
-        if (data) matches.push({ kind, data });
+        if (data && Object.keys(data).length) matches.push({ kind, data });
       }
       const tr = parseSmartText(t);
       if (tr && (num(tr.distance) > 0 || num(tr.duration) > 0)) matches.push({ kind: 'training', data: tr });
@@ -3420,8 +3455,7 @@
       return { ...primary, text: t };
     }
 
-    function saveBodyQuick(data) {
-      const date = getDateStr();
+    function saveBodyQuick(data, date = getDateStr()) {
       function mergeToday(key, fields, defaults = {}) {
         const present = fields.filter(k => data[k] != null);
         if (!present.length) return;
@@ -3431,7 +3465,7 @@
         present.forEach(k => { row[k] = data[k]; });
         saveToStorage(key, rows);
       }
-      mergeToday('recovery', ['sleepHours', 'restingHR', 'hrv'], { fatigue: null, sleepQuality: null });
+      mergeToday('recovery', ['sleepHours', 'restingHR', 'hrv', 'bodyBattery'], { fatigue: null, sleepQuality: null });
       mergeToday('body', ['weight']);
     }
 
@@ -3457,7 +3491,7 @@
           '跑中峰值 ' + (d.runPain == null ? '缺' : d.runPain + '（今天）'),
           (d.focusPart === '无' ? '重点部位：无' : d.focusPart + ' ' + (d.focusPain ?? '缺'))].join(' · ');
       } else if (kind === 'body') {
-        detail = [['weight', '体重', 'kg'], ['sleepHours', '睡眠', 'h'], ['restingHR', '静息', ''], ['hrv', 'HRV', '']]
+        detail = [['weight', '体重', 'kg'], ['sleepHours', '睡眠', 'h'], ['restingHR', '静息', ''], ['hrv', 'HRV', ''], ['bodyBattery', '电量', '']]
           .filter(([k]) => d[k] != null).map(([k, label, unit]) => label + ' ' + d[k] + unit).join(' · ');
       } else if (kind === 'injury') {
         detail = d.bodyPart + ' ' + d.severity + '/5' + (compact ? '（伤情）' : ' · ' + d.note);
@@ -3523,6 +3557,12 @@
 
     function saveAllRecords() {
       const today = getRecordDate();
+      const batteryInput = document.getElementById('bodyBattery');
+      const bodyBattery = batteryValue(batteryInput.value);
+      if (batteryInput.validity?.badInput || (batteryInput.value !== '' && bodyBattery == null)) {
+        showToast('身体电量请输入 0–100 的整数', 'error');
+        return;
+      }
 
       // Training（只要有任何内容就保存；类型为空时记为"未分类"，避免备注被静默丢弃）
       const trainingType = document.getElementById('trainingType').value;
@@ -3604,15 +3644,16 @@
       const measures = [...document.querySelectorAll('#recoveryMeasures .ip-chip.active')].map(el => el.dataset.m);
 
       // 恢复：只有真正填过内容才存（滑条默认值不算），避免产生空记录
-      const touchedRecovery = hrv || hrvLevel || measures.length || sleepHours || restingHR || fatigue !== 3 || sleepQuality !== 3;
+      const touchedRecovery = bodyBattery != null || hrv || hrvLevel || measures.length || sleepHours || restingHR || fatigue !== 3 || sleepQuality !== 3;
       if (touchedRecovery) {
         const recovery = {
           id: generateId(),
           date: today,
           fatigue: fatigue,
           sleepQuality: sleepQuality,
-          sleepHours: sleepHours,
-          restingHR: restingHR,
+          sleepHours: sleepHours || null,
+          restingHR: restingHR || null,
+          bodyBattery,
           hrv: hrv,
           hrvLevel: hrvLevel,
           measures: measures.length ? measures : null
@@ -3621,7 +3662,13 @@
         let recoveries = loadFromStorage('recovery');
         const existingIndex = recoveries.findIndex(r => r.date === today);
         if (existingIndex >= 0) {
-          recoveries[existingIndex] = recovery;
+          const prev = recoveries[existingIndex];
+          for (const k of ['sleepHours', 'restingHR', 'hrv', 'bodyBattery', 'hrvLevel', 'measures']) {
+            if (recovery[k] == null) recovery[k] = prev[k] ?? null;
+          }
+          if (fatigue === 3 && !document.getElementById('fatigueLevel').dataset.touched) recovery.fatigue = prev.fatigue;
+          if (sleepQuality === 3 && !document.getElementById('sleepQuality').dataset.touched) recovery.sleepQuality = prev.sleepQuality;
+          Object.assign(prev, recovery, { id: prev.id ?? recovery.id });
         } else {
           recoveries.push(recovery);
         }
@@ -3760,6 +3807,14 @@
       updateWaterDisplay();
       document.getElementById('dietNotes').value = '';
       document.getElementById('bodyWeight').value = '';
+      document.getElementById('bodyBattery').value = '';
+      document.getElementById('sleepHours').value = '';
+      document.getElementById('restingHR').value = '';
+      for (const [id, display] of [['fatigueLevel', 'fatigueValue'], ['sleepQuality', 'sleepValue']]) {
+        const slider = document.getElementById(id);
+        delete slider.dataset.touched;
+        slider.value = document.getElementById(display).textContent = '3';
+      }
       document.getElementById('hrvValue').value = '';
       document.getElementById('hrvLevel').value = '';
       document.querySelectorAll('#recoveryMeasures .ip-chip').forEach(c => c.classList.remove('active'));
@@ -3810,6 +3865,8 @@
       const todayRecovery = recoveries.find(r => r.date === today);
       document.getElementById('todayFatigue').textContent = todayRecovery && todayRecovery.fatigue != null ? todayRecovery.fatigue : '-';
       document.getElementById('todaySleep').textContent = todayRecovery ? (todayRecovery.sleepHours || '-') : '-';
+      document.getElementById('todayRestingHR').textContent = todayRecovery?.restingHR || '-';
+      document.getElementById('todayHRV').textContent = todayRecovery?.hrv || '-';
 
       const bodies = loadFromStorage('body');
       const todayBody = bodies.find(b => b.date === today);
@@ -3851,6 +3908,7 @@
         if (todayRecovery.restingHR) rc.push(`晨脉${todayRecovery.restingHR}`);
         if (todayRecovery.hrvLevel) rc.push(`HRV${todayRecovery.hrvLevel}`);
         else if (todayRecovery.hrv) rc.push(`HRV ${todayRecovery.hrv}ms`);
+        if (todayRecovery.bodyBattery != null) rc.push(`电量 ${todayRecovery.bodyBattery}`);
         if (rc.length) digest.push('💤 ' + rc.join(' · '));
       }
       const todayInj = loadFromStorage('injury').filter(x => x.date === today);
@@ -3893,7 +3951,7 @@
         if (recovery.fatigue >= 4) {
           analysis.push({ type: 'warning', title: '疲劳指数偏高', desc: '建议增加休息时间，保证充足睡眠。' });
         }
-        if (recovery.sleepHours < 7) {
+        if (recovery.sleepHours > 0 && recovery.sleepHours < 7) {
           analysis.push({ type: 'warning', title: '睡眠不足', desc: '建议保证7-8小时睡眠，促进身体恢复。' });
         }
       }
@@ -4131,6 +4189,39 @@
       }
       return out;
     }
+    // 与今日页、同步一致，同日取首条。各项分别按有值天计算，电量 0 也有效。
+    function wellnessWeek(dates, rows, includeBattery = false) {
+      const week = dates.map(date => rows.find(r => r?.date === date)).filter(Boolean);
+      const days = week.filter(r => r.sleepHours > 0 || r.restingHR > 0 || r.hrv > 0).length;
+      function mean(key, scale = 1) {
+        const values = week.map(r => r[key]).filter(v => key === 'bodyBattery' ? v != null : v > 0);
+        if (!values.length) return null;
+        return Math.round(values.reduce((sum, v) => sum + v * scale, 0) / values.length) / scale;
+      }
+      const result = { days, restingHR: mean('restingHR'), hrv: mean('hrv'), sleepHours: mean('sleepHours', 10) };
+      if (includeBattery) result.bodyBattery = mean('bodyBattery');
+      return result;
+    }
+
+    function wellnessTrend(count = 12) {
+      const rows = loadFromStorage('recovery'), out = [];
+      for (let k = count - 1; k >= 0; k--) {
+        const dates = getWeekDates(-k);
+        out.push({ weekStart: dates[0], label: dates[0].slice(5).replace('-', '/'), ...wellnessWeek(dates, rows) });
+      }
+      return out;
+    }
+
+    function wellnessText(r, weekly = false) {
+      if (!r) return '';
+      const bits = [];
+      if (r.sleepHours > 0) bits.push(weekly ? `睡眠均 ${r.sleepHours.toFixed(1)}h` : `睡眠 ${r.sleepHours}h`);
+      if (r.restingHR > 0) bits.push((weekly ? '静息均 ' : '静息 ') + r.restingHR);
+      if (r.hrv > 0) bits.push((weekly ? 'HRV 均 ' : 'HRV ') + r.hrv);
+      if (r.bodyBattery != null) bits.push((weekly ? '电量均 ' : '电量 ') + r.bodyBattery);
+      return bits.join(' · ');
+    }
+
     // 热力图：从本周 - (weeks-1) 周的周一起，weeks×7 天；level: 'x' 未来 / 0 无跑 / 1 ≤8 / 2 ≤16 / 3 ≤30 / 4 >30
     function heatmapData(weeks = 53) {
       const start = getWeekDates(-(weeks - 1))[0];
@@ -4330,6 +4421,19 @@
       }
       document.getElementById('paceHrSummary').textContent = paceSummary;
 
+      const wellness = wellnessTrend(12);
+      const last = wellness.filter(w => w.days).pop();
+      let summary = '近 12 周没有身体指标记录（连接手表后自动同步）';
+      if (last) {
+        const prefix = last === wellness[wellness.length - 1] ? '本周' : `最近有记录的一周（${last.label}）`;
+        const parts = [];
+        if (last.restingHR != null) parts.push(`静息 ${last.restingHR}`);
+        if (last.hrv != null) parts.push(`HRV ${last.hrv}`);
+        if (last.sleepHours != null) parts.push(`睡眠 ${last.sleepHours.toFixed(1)}h`);
+        summary = `${prefix} ${parts.join(' · ')}（${last.days} 天）`;
+      }
+      document.getElementById('wellnessSummary').textContent = summary;
+
       const cells = heatmapData(53);
       const box = document.getElementById('heatmap');
       box.innerHTML = cells.map(c => '<i class="hm hm-' + c.level + '" title="' + c.date
@@ -4351,7 +4455,7 @@
         `近一年跑量 ${fmtN(yearKm)} km · 跑步 ${days} 天 · 最长连续 ${longest} 天`;
 
       if (typeof Chart === 'undefined') {
-        for (const id of ['planVsActualSummary', 'monthlySummary', 'paceHrSummary']) {
+        for (const id of ['planVsActualSummary', 'monthlySummary', 'paceHrSummary', 'wellnessSummary']) {
           document.getElementById(id).textContent += '（图表库未加载，刷新重试）';
         }
         return;
@@ -4369,7 +4473,7 @@
             plugins: { legend: { position: 'bottom', labels: { color: '#94A3B8', boxWidth: 14 } } },
             scales: {
               x: { grid: { display: false }, ticks: { color: '#94A3B8' } },
-              y: { beginAtZero: isVolume, reverse: !isVolume, grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94A3B8' } },
+              y: { beginAtZero: isVolume, reverse: key === 'paceHr', grid: { color: 'rgba(255,255,255,0.1)' }, ticks: { color: '#94A3B8' } },
               y1: { position: 'right', beginAtZero: isVolume, grid: { drawOnChartArea: false }, ticks: { color: rightColor } }
             }
           }
@@ -4391,6 +4495,10 @@
       draw('paceHr', 'line', trend, [
         { label: '配速 (min/km)', data: trend.map(x => x.pace), borderColor: '#3B82F6', backgroundColor: '#3B82F6' },
         { label: '心率 (bpm)', data: trend.map(x => x.hr), yAxisID: 'y1', borderColor: '#FF6B35', backgroundColor: '#FF6B35' }
+      ]);
+      draw('wellness', 'line', wellness, [
+        { label: '静息心率 (bpm)', data: wellness.map(x => x.restingHR), borderColor: '#F59E0B', backgroundColor: '#F59E0B' },
+        { label: 'HRV (ms)', data: wellness.map(x => x.hrv), yAxisID: 'y1', borderColor: '#A855F7', backgroundColor: '#A855F7' }
       ]);
     }
 
@@ -4742,9 +4850,32 @@
       return null;
     }
 
+    // 只认完整标签。优先带单位的值，裸数字须独占相邻行或与标签同行。
+    function readBatteryLabel(text) {
+      if (!/身\s*体\s*电\s*量/.test(text)) return null;
+      const lines = text.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      const candidates = [];
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].replace(/身\s*体\s*电\s*量/, '身体电量');
+        const label = /^身体电量\s*[:：]?\s*$/;
+        const after = line.match(/^身体电量\s*[:：]?\s*(\d{1,3})\s*([%％]?)$/);
+        const before = line.match(/^(\d{1,3})\s*([%％]?)\s*身体电量$/);
+        if (after || before) candidates.push(after || before);
+        if (label.test(line)) {
+          const digits = /^(\d{1,3})$/;
+          const m = lines[i + 1]?.match(digits) || lines[i - 1]?.match(digits);
+          if (m) candidates.push(m);
+        }
+      }
+      const best = candidates.find(m => m[2]) || candidates[0];
+      return batteryValue(best?.[1]);
+    }
+
     function parseSmartText(text) {
       const r = { extras: [] };
       if (!text) return r;
+      const battery = readBatteryLabel(String(text));
+      if (battery != null) r.bodyBattery = battery;
       const t = String(text).replace(/[’‘]/g, "'").replace(/[“”″]/g, '"')
         // OCR 把并排的「数值 心率 数值 步频」或「心率 数值 步频」拼成一行时，在心率后恢复换行。
         // 心率前必须有数值（含可选"平均"），或者是裸"心率"；"平均心率 150 步频"这种标签在前的正常写法不切。
@@ -5112,6 +5243,7 @@
     // 多图合并：核心字段先见先得，扩展数据按类去重
     function mergeParsed(a, b) {
       const m = { extras: [] };
+      if (a.bodyBattery != null || b.bodyBattery != null) m.bodyBattery = a.bodyBattery ?? b.bodyBattery;
       ['date', 'distance', 'duration', 'pace', 'paceStr', 'fastest', 'hr', 'hrMax', 'type', 'weather', 'progress']
         .forEach(k => { m[k] = (a[k] != null && a[k] !== '') ? a[k] : b[k]; });
       const seen = new Set();
@@ -5175,6 +5307,7 @@
       if (typeof Tesseract === 'undefined') { showToast('OCR 组件未加载，请检查网络后重试', 'error'); return; }
       const prog = document.getElementById('ocrProgress');
       const texts = [];
+      let batteryShot = null;
       let runR = null, otherR = null; // 跑步类与力量/交叉类分开识别合并
       let worker = null;
       let progressLabel = '';
@@ -5243,6 +5376,10 @@
           if (text.trim()) {
             texts.push(text);
             const r = parseSmartText(text);
+            if (r.bodyBattery != null) {
+              if (!batteryShot) batteryShot = r;
+              if (!r.type && !r.distance && !r.duration && !r.pace && !r.hr) continue;
+            }
             // 按运动类别分流：有距离/配速 → 跑步；无距离但有时长心率或力量关键词 → 力量/交叉
             const isRun = !!r.distance || !!r.pace || isRunRecord(r);
             if (isRun) runR = runR ? mergeParsed(runR, r) : r;
@@ -5260,7 +5397,21 @@
       if (runR && otherR) {
         merged.second = otherR; // 双课日：保留第二课完整数据，主次序由当天课表决定
       }
-      parseAndFillResult(merged);
+      if (merged) parseAndFillResult(merged);
+      if (batteryShot) {
+        const date = batteryShot.date || getRecordDate();
+        if (!validWellnessDate(date)) { showToast('身体电量日期无效，请手动录入', 'error'); return; }
+        const bodyBattery = batteryShot.bodyBattery;
+        try {
+          saveBodyQuick({ bodyBattery }, date);
+          const chip = document.createElement('span');
+          chip.className = 'chip2';
+          chip.textContent = '电量 ' + bodyBattery;
+          prog.appendChild(chip);
+          loadTodayData(getRecordDate());
+          if (!merged) showToast(`已记录 ${date} 身体电量 ${bodyBattery}`, 'success');
+        } catch (e) { showToast('身体电量保存失败，请检查恢复记录', 'error'); }
+      }
     }
 
     /* ===== 记录日期（支持补记） ===== */
@@ -6190,7 +6341,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.35.4', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.36.0', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -7226,6 +7377,58 @@
       } catch (e) { return { err: '网络错误' }; }
     }
 
+    async function quietWellnessFetch(oldest, newest, key = getIntervalsCfg().key) {
+      if (!key) return { err: '未填 Key' };
+      try {
+        const r = await fetch(`https://intervals.icu/api/v1/athlete/0/wellness.json?oldest=${oldest}&newest=${newest}`, {
+          headers: { Authorization: 'Basic ' + btoa('API_KEY:' + key) }
+        });
+        if (r.status === 401 || r.status === 403) return { err: 'API Key 无效' };
+        if (!r.ok) return { err: 'HTTP ' + r.status };
+        const days = await r.json();
+        return Array.isArray(days) ? { days } : { err: '数据格式异常' };
+      } catch (e) { return { err: '网络错误' }; }
+    }
+
+    function validWellnessDate(date) {
+      return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date)
+        && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
+    }
+
+    function mergeWellness(days) {
+      let rows;
+      try {
+        // 缺键可以新建，空串则是损坏的 JSON，不能按空数组覆盖。
+        if (localStorage.getItem(STORAGE_KEYS.recovery) !== '') rows = loadFromStorage('recovery');
+      } catch (e) { rows = null; }
+      if (!Array.isArray(rows)) return { added: 0, updated: 0, skipped: 0, err: 'read' };
+      let added = 0, updated = 0, skipped = 0;
+      for (const d of days) {
+        const date = d?.id;
+        if (!validWellnessDate(date)) {
+          skipped++;
+          continue;
+        }
+        const values = {
+          sleepHours: d.sleepSecs > 0 ? Math.round(d.sleepSecs / 3600 * 10) / 10 : null,
+          restingHR: num(d.restingHR) || null, hrv: num(d.hrv) || null
+        };
+        const row = rows.find(r => r?.date === date);
+        const fields = Object.keys(values).filter(k => values[k] != null && (row?.[k] == null || row[k] === ''));
+        if (!fields.length) { skipped++; continue; }
+        if (!row) {
+          rows.push({ id: generateId(), date, fatigue: null, sleepQuality: null, ...values, bodyBattery: null, wellnessSynced: true });
+          added++;
+        } else {
+          fields.forEach(k => { row[k] = values[k]; });
+          row.wellnessSynced = true;
+          updated++;
+        }
+      }
+      if (added || updated) saveToStorage('recovery', rows);
+      return { added, updated, skipped };
+    }
+
     // 同一次课的判定：开始时间差 <30 分钟且距离差 <0.5km（两块表各记一条时用）
     function isSameSession(a, b) {
       const ta = new Date(a.start_date_local), tb = new Date(b.start_date_local);
@@ -7506,16 +7709,34 @@
         if (err) return fail(err);
         const fetched = acts.length;
         if (fetched) added = mergeIntoTraining(acts);
-        setSyncStatus({ state: 'ok', added, fetched, span: { oldest, newest } });
+        let wellness = 0;
+        if (fetched > 0 && !connection) {
+          try {
+            const result = await quietWellnessFetch(oldest, newest);
+            if (autoSyncWatchData._busy !== request) return 0;
+            const w = result.err ? result : mergeWellness(result.days);
+            if (w.err) console.warn('[wellness]', w.err);
+            else {
+              wellness = w.added + w.updated;
+            }
+          } catch (e) { console.warn('[wellness]', e); }
+        }
+        setSyncStatus({ state: 'ok', added, fetched, wellness, span: { oldest, newest } });
         if (fetched) localStorage.setItem('sbz_auto_sync_at', String(Date.now()));
-        if (added > 0) {
-          renderWeekly(weeklyOffset);
-          loadTodayData(getRecordDate());
+        if (added > 0 || wellness > 0) {
+          try {
+            if (added) renderWeekly(weeklyOffset);
+            else renderWeeklyCompare(getWeekDates(weeklyOffset));
+            loadTodayData(getRecordDate());
+            if (wellness && document.getElementById('tab-training')?.classList.contains('active')) renderTrendCharts();
+          } catch (e) { console.warn('[autoSync] 刷新失败', e); }
         }
         if (connection) {
           showToast(connectionMessage(fetched) + '，新增 ' + added + ' 条', 'success');
         } else if (force) {
-          showToast(added ? `已同步 ${added} 条手表记录` : `已是最新：最近 ${AUTO_SYNC_DAYS} 天有 ${fetched} 条活动，新增 0 条`, 'success');
+          const message = added > 0 ? `已同步 ${added} 条手表记录`
+            : `已是最新：最近 ${AUTO_SYNC_DAYS} 天有 ${fetched} 条活动，新增 0 条`;
+          showToast(message + (wellness ? `，身体指标 ${wellness} 天` : ''), 'success');
         } else if (added > 0) {
           showToast(`已自动同步 ${added} 条手表记录`, 'success');
         }
@@ -7988,6 +8209,7 @@
         if (num(restingHR) > 0) bits.push(`静息心率 ${num(restingHR)}`);
         if (hrvLevel) bits.push(`HRV ${hrvLevel}`);
         else if (num(hrv) > 0) bits.push(`HRV ${num(hrv)}`);
+        if (recovery.bodyBattery != null) bits.push(`身体电量 ${recovery.bodyBattery}`);
         if (bits.length) lines.push('昨夜：' + bits.join('，'));
       }
 
@@ -8003,6 +8225,8 @@
       const lines = [`# 今日小结 · ${dateStr}`];
       const day = trainingForDisplay().filter(t => t.date === dateStr);
       lines.push('训练：' + (digestTrainingsBrief(day, true) || '今天没有记录'));
+      const body = wellnessText(loadFromStorage('recovery').find(r => r?.date === dateStr));
+      if (body) lines.push('身体：' + body);
 
       const plan = getPlanForDate(dateStr);
       let planLine = '课表：' + digestPlanText(plan);
@@ -8369,12 +8593,14 @@
           + (w.rest.extra ? '（加练 ' + w.rest.extra + '）' : ''));
       }
       const head = w.hasPlan ? '本周整体：<b>' + esc(w.overall) + '</b>' : '本周无课表';
+      const body = wellnessText(wellnessWeek(dates, loadFromStorage('recovery'), true), true);
       document.getElementById('weeklyCompare').innerHTML = '<div class="pc-head">' + head + '</div>'
         + distanceHtml
         + lines.map(line => '<div class="pc-line">' + esc(line) + '</div>').join('')
         + '<div class="pc-days">' + w.days.map((day, i) =>
           '<div class="pc-day"><span class="pc-date">周' + esc(getDayName(i)) + '</span><span>'
-          + esc(day.text) + '</span></div>').join('') + '</div>';
+          + esc(day.text) + '</span></div>').join('') + '</div>'
+        + (body ? '<div class="pc-note">本周身体：' + esc(body) + '</div>' : '');
     }
 
     function renderWeekly(offset = 0) {
