@@ -1487,6 +1487,7 @@
     .wk-card { background: var(--surface-light); border-radius: 12px; padding: 12px; }
     .wk-card-head { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 14px; font-weight: 700; margin-bottom: 8px; }
     .wk-block { padding: 8px 10px; border-radius: 8px; background: var(--surface); margin-top: 6px; cursor: pointer; }
+    .wk-ro { cursor: default; }
     .wk-block-label { font-size: 11.5px; color: var(--text-secondary); margin-bottom: 4px; }
     .wk-block-body { font-size: 13.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
     .wk-mark { font-size: 10px; color: var(--secondary); }
@@ -1586,7 +1587,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.0</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.1</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -6341,7 +6342,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.36.0', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.36.1', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -8514,15 +8515,43 @@
       </div>`;
     }
 
+    function bodyConditionText(date) {
+      try {
+        const r = loadFromStorage('recovery').find(x => x.date === date) || {};
+        const injuries = loadFromStorage('injury').filter(x => x.date === date && typeof x.bodyPart === 'string' && x.bodyPart.trim())
+          .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+          .map(x => {
+            const severity = num(x.severity);
+            return x.bodyPart + (severity > 0 ? ' ' + severity + '/5' : '');
+          });
+        const parts = [];
+        if (injuries.length) parts.push('伤病 ' + injuries.join('、'));
+        const fatigue = num(r.fatigue);
+        if (fatigue > 0) parts.push('疲劳 ' + fatigue + '/5');
+        if (r.restingHR != null) parts.push('静息 ' + num(r.restingHR));
+        if (r.hrv != null) parts.push('HRV ' + num(r.hrv));
+        if (r.sleepHours != null) parts.push('睡眠 ' + fmtN(num(r.sleepHours)) + 'h');
+        if (r.bodyBattery != null) parts.push('电量 ' + num(r.bodyBattery));
+        return parts.join(' · ');
+      } catch (e) { return ''; }
+    }
+
     function renderWeeklyCards(rows) {
-      document.getElementById('weeklyCards').innerHTML = rows.map(x => `
+      document.getElementById('weeklyCards').innerHTML = rows.map(x => {
+        const text = bodyConditionText(x.dateRaw);
+        return `
         <div class="wk-card">
           <div class="wk-card-head"><b>${esc(x.day)}</b>${esc(weeklyTypeLabel(x.plan, x.recs).replace(/\n/g, ' · '))}</div>
           ${wkBlock(x, 'plan', x.plan, '计划')}
           ${wkBlock(x, 'actual', x.actualCell, '实际完成')}
           ${wkBlock(x, 'extra', x.extraCell, '额外训练')}
+          <div class="wk-block wk-ro">
+            <div class="wk-block-label">身体状况</div>
+            <div class="wk-block-body">${text ? esc(text) : '<span style="color:var(--text-secondary)">—</span>'}</div>
+          </div>
           ${wkBlock(x, 'notes', x.notes, '训练感受')}
-        </div>`).join('');
+        </div>`;
+      }).join('');
     }
 
     // 周报单元格：弹窗编辑（手机窄屏下比内嵌输入框可靠）
