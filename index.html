@@ -1587,7 +1587,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.2</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.3</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -1841,6 +1841,7 @@
             <input type="text" class="form-input" id="intervalsKey" placeholder="粘贴 Intervals.icu API Key">
             <div style="font-size:11.5px;color:var(--text-secondary);margin-top:8px;line-height:1.7">
               ① 注册 intervals.icu（免费）→ Settings → <b>Connections</b> 绑定 COROS（佳明国行账号连不上 ICU，由 Mac mini 同步脚本转存）<br>
+              佳明用户：在 Intervals.icu → Settings → Connections → Garmin 勾选 Sleep / HRV / Resting HR 等健康数据，三本账才能同步身体指标。<br>
               ② Settings → <b>Developer</b> → 复制 API Key 粘贴到上面 → 保存并测试<br>
               ③ 保存后<b>每次打开 App 自动同步最近 14 天</b>（同一次课双表只留一条，另一块表的数据写进备注）
             </div>
@@ -2542,7 +2543,7 @@
           </div>
           <div id="syncSteps">
             <ol>
-              <li id="syncPair">免费注册 <a href="https://intervals.icu" target="_blank" rel="noopener">Intervals.icu</a>，在 Settings → <b>Connections</b> 绑定手表账号。</li>
+              <li id="syncPair">免费注册 <a href="https://intervals.icu" target="_blank" rel="noopener">Intervals.icu</a>，在 Settings → <b>Connections</b> 绑定手表账号。佳明用户：在 Intervals.icu → Settings → Connections → Garmin 勾选 Sleep / HRV / Resting HR 等健康数据，三本账才能同步身体指标。</li>
               <li>打开 <a href="https://intervals.icu/settings" target="_blank" rel="noopener">Intervals.icu 的 Settings</a> → <b>Developer</b>，复制 <b>API Key</b>（25 位）。</li>
               <li>粘贴到下方，点「测试连接」查看最近 14 天的<a href="https://intervals.icu/activities" target="_blank" rel="noopener">活动</a>数量。</li>
             </ol>
@@ -6342,7 +6343,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.36.2', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.36.3', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -7711,7 +7712,8 @@
         const fetched = acts.length;
         if (fetched) added = mergeIntoTraining(acts);
         let wellness = 0;
-        if (fetched > 0 && !connection) {
+        let wellnessHint = '';
+        if (!connection) {
           try {
             const result = await quietWellnessFetch(oldest, newest);
             if (autoSyncWatchData._busy !== request) return 0;
@@ -7719,11 +7721,14 @@
             if (w.err) console.warn('[wellness]', w.err);
             else {
               wellness = w.added + w.updated;
+              if (force && wellness === 0 && !result.days.some(d => d?.sleepSecs > 0 || num(d?.restingHR) || num(d?.hrv))) {
+                wellnessHint = '；未拿到身体指标：请到 Intervals.icu 设置 → Connections → 佳明 勾选睡眠/HRV/静息心率';
+              }
             }
           } catch (e) { console.warn('[wellness]', e); }
         }
         setSyncStatus({ state: 'ok', added, fetched, wellness, span: { oldest, newest } });
-        if (fetched) localStorage.setItem('sbz_auto_sync_at', String(Date.now()));
+        if (fetched || wellness) localStorage.setItem('sbz_auto_sync_at', String(Date.now()));
         if (added > 0 || wellness > 0) {
           try {
             if (added) renderWeekly(weeklyOffset);
@@ -7737,7 +7742,7 @@
         } else if (force) {
           const message = added > 0 ? `已同步 ${added} 条手表记录`
             : `已是最新：最近 ${AUTO_SYNC_DAYS} 天有 ${fetched} 条活动，新增 0 条`;
-          showToast(message + (wellness ? `，身体指标 ${wellness} 天` : ''), 'success');
+          showToast(message + (wellness ? `，身体指标 ${wellness} 天` : wellnessHint), 'success');
         } else if (added > 0) {
           showToast(`已自动同步 ${added} 条手表记录`, 'success');
         }
