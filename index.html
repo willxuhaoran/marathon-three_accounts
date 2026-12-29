@@ -1587,7 +1587,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.3</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.4</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -3050,6 +3050,10 @@
         if (r[k] !== undefined && r[k] !== null && typeof r[k] !== 'number') r[k] = num(r[k]);
       });
       if (key === 'training' && typeof r.pace === 'string' && r.pace !== '') r.pace = num(r.pace);
+      if (key === 'recovery') {
+        if (Array.isArray(r.wellnessFields)) r.wellnessFields = [...new Set(r.wellnessFields.filter(k => typeof k === 'string'))];
+        else delete r.wellnessFields;
+      }
       return r;
     }
 
@@ -3457,6 +3461,22 @@
       return { ...primary, text: t };
     }
 
+    const WELLNESS_KEYS = ['sleepHours', 'restingHR', 'hrv'];
+
+    function migrateWellnessFields(row) {
+      // 空数组表示同步标记已全部清除，不能再次按旧记录迁移。
+      if (row?.wellnessSynced !== true || row.wellnessFields != null) return false;
+      row.wellnessFields = WELLNESS_KEYS.filter(k => row[k] != null && row[k] !== '');
+      return true;
+    }
+
+    function clearManualWellnessFields(row, data) {
+      const manual = WELLNESS_KEYS.filter(k => data[k] != null);
+      if (!manual.length) return;
+      migrateWellnessFields(row);
+      if (row.wellnessFields) row.wellnessFields = row.wellnessFields.filter(k => !manual.includes(k));
+    }
+
     function saveBodyQuick(data, date = getDateStr()) {
       function mergeToday(key, fields, defaults = {}) {
         const present = fields.filter(k => data[k] != null);
@@ -3464,6 +3484,7 @@
         const rows = loadFromStorage(key);
         let row = rows.find(r => r.date === date);
         if (!row) { row = { id: generateId(), date, ...defaults }; rows.push(row); }
+        if (key === 'recovery') clearManualWellnessFields(row, data);
         present.forEach(k => { row[k] = data[k]; });
         saveToStorage(key, rows);
       }
@@ -3665,6 +3686,7 @@
         const existingIndex = recoveries.findIndex(r => r.date === today);
         if (existingIndex >= 0) {
           const prev = recoveries[existingIndex];
+          clearManualWellnessFields(prev, recovery);
           for (const k of ['sleepHours', 'restingHR', 'hrv', 'bodyBattery', 'hrvLevel', 'measures']) {
             if (recovery[k] == null) recovery[k] = prev[k] ?? null;
           }
@@ -6343,7 +6365,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.36.3', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.36.4', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -7404,6 +7426,7 @@
         if (localStorage.getItem(STORAGE_KEYS.recovery) !== '') rows = loadFromStorage('recovery');
       } catch (e) { rows = null; }
       if (!Array.isArray(rows)) return { added: 0, updated: 0, skipped: 0, err: 'read' };
+      let migrated = false;
       let added = 0, updated = 0, skipped = 0;
       for (const d of days) {
         const date = d?.id;
@@ -7416,18 +7439,22 @@
           restingHR: num(d.restingHR) || null, hrv: num(d.hrv) || null
         };
         const row = rows.find(r => r?.date === date);
-        const fields = Object.keys(values).filter(k => values[k] != null && (row?.[k] == null || row[k] === ''));
+        if (migrateWellnessFields(row)) migrated = true;
+        const fields = WELLNESS_KEYS.filter(k => values[k] != null && (
+          row?.[k] == null || row[k] === '' || (row.wellnessFields?.includes(k) && row[k] !== values[k])
+        ));
         if (!fields.length) { skipped++; continue; }
         if (!row) {
-          rows.push({ id: generateId(), date, fatigue: null, sleepQuality: null, ...values, bodyBattery: null, wellnessSynced: true });
+          rows.push({ id: generateId(), date, fatigue: null, sleepQuality: null, ...values, bodyBattery: null, wellnessSynced: true, wellnessFields: fields });
           added++;
         } else {
           fields.forEach(k => { row[k] = values[k]; });
+          row.wellnessFields = [...new Set([...(row.wellnessFields || []), ...fields])];
           row.wellnessSynced = true;
           updated++;
         }
       }
-      if (added || updated) saveToStorage('recovery', rows);
+      if (added || updated || migrated) saveToStorage('recovery', rows);
       return { added, updated, skipped };
     }
 
