@@ -1587,7 +1587,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.5</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.6</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -6404,7 +6404,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.36.5', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.36.6', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -8288,8 +8288,7 @@
       const yesterday = digestAddDays(dateStr, -1);
       const since = digestAddDays(dateStr, -3);
       const recent = loadFromStorage('recovery').filter(r => r && r.date >= since && r.date <= dateStr);
-      const recovery = recent.filter(r => r.date === yesterday).pop()
-        || recent.sort((a, b) => a.date.localeCompare(b.date)).pop();
+      const recovery = recent.find(r => r.date === dateStr);
       if (recovery) {
         const { sleepHours, restingHR, hrvLevel, hrv } = recovery;
         const bits = [];
