@@ -1587,7 +1587,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.4</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.5</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -3034,13 +3034,19 @@
     function normalizeRecord(key, r) {
       if (!r || typeof r !== 'object') return r;
       const numFields = {
-        training: ['distance', 'duration', 'hr', 'rpe', 'strengthDuration', 'strengthHr', 'warmupKm', 'warmupMin', 'extraRunKm'],
+        training: ['distance', 'duration', 'durationSec', 'hr', 'rpe', 'strengthDuration', 'strengthHr', 'warmupKm', 'warmupMin', 'extraRunKm'],
         recovery: ['fatigue', 'sleepQuality', 'sleepHours', 'restingHR', 'hrv', 'bodyBattery'],
         body: ['weight', 'morningWeight', 'eveningWeight'],
         injury: ['severity'],
         diet: ['water', 'dietQuality']
       }[key] || [];
       numFields.forEach(k => {
+        if (k === 'durationSec') {
+          const sec = typeof r[k] === 'string' && r[k].trim() ? Number(r[k]) : r[k];
+          if (Number.isFinite(sec) && sec >= 0) r[k] = sec;
+          else delete r[k];
+          return;
+        }
         if (k === 'bodyBattery') {
           const value = typeof r[k] === 'string' && r[k].trim() ? Number(r[k]) : r[k];
           r[k] = Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
@@ -3599,6 +3605,8 @@
       let savedDistance = 0, savedDuration = 0;
       let savedSomething = false;
       if (trainingType || tDistance || tDuration || tHr || tNotes || tExtra || tStrength) {
+        const sec = num(document.getElementById('trainingDuration').dataset.durationSec);
+        const durationSec = sec > 0 && Math.round(sec / 60) === tDuration ? sec : 0;
         const pace = tDuration && tDistance ? (tDuration / tDistance).toFixed(2) : 0;
 
         const training = {
@@ -3607,6 +3615,7 @@
           type: trainingType || '未分类',
           distance: tDistance,
           duration: tDuration,
+          ...(durationSec ? { durationSec } : {}),
           pace: pace,
           rpe: draftRpe(),
           hr: tHr,
@@ -3807,6 +3816,7 @@
       document.getElementById('trainingType').value = '';
       document.getElementById('trainingDistance').value = '';
       document.getElementById('trainingDuration').value = '';
+      delete document.getElementById('trainingDuration').dataset.durationSec;
       setDraftRpe(null);
       document.getElementById('trainingWeather').value = '';
       document.getElementById('trainingNotes').value = '';
@@ -4857,11 +4867,11 @@
     }
 
     /* ===== 智能识别：截图 OCR + 文字解析 ===== */
-    function hmToMin(s) {
-      const p = s.split(':').map(Number);
-      if (p.length === 3) return p[0] * 60 + p[1] + Math.round(p[2] / 60);
-      if (p[0] >= 10) return p[0] + Math.round(p[1] / 60); // mm:ss
-      return p[0] * 60 + p[1]; // h:mm
+    function hmToSec(s) {
+      if (typeof s !== 'string' || !s.includes(':')) return null;
+      const hm = s.trim().match(/^(\d{1,3}):([0-5]\d)$/);
+      if (hm && +hm[1] < 10) return +hm[1] * 3600 + +hm[2] * 60;
+      return raceTimeToSec(s);
     }
 
     function grabLabeled(t, labels, valPat) {
@@ -4900,7 +4910,7 @@
       if (!text) return r;
       const battery = readBatteryLabel(String(text));
       if (battery != null) r.bodyBattery = battery;
-      const t = String(text).replace(/[’‘]/g, "'").replace(/[“”″]/g, '"')
+      let t = String(text).replace(/[’‘]/g, "'").replace(/[“”″]/g, '"')
         // OCR 把并排的「数值 心率 数值 步频」或「心率 数值 步频」拼成一行时，在心率后恢复换行。
         // 心率前必须有数值（含可选"平均"），或者是裸"心率"；"平均心率 150 步频"这种标签在前的正常写法不切。
         .replace(/(^|[ \t\u3000\u00a0])(\d{2,3}[ \t\u3000\u00a0]+(?:平均)?心率|心率)[ \t\u3000\u00a0]*(?=\d{2,3}[ \t\u3000\u00a0]*(?:步频|踏频))/gm, '$1$2\n')
@@ -4915,16 +4925,28 @@
       }
 
       // 距离：标签邻近值优先；裸 km 值只信"干净行"（整行仅数字/单位，杜绝"下降21"这类幽灵值）
+      const originalText = t;
+      t = t.replace(/(^|[^\d.])(\d{1,3}(?:[,， \u00a0\u202f\u3000]\d{3})+)(?!\d)/g, (_, prefix, v) => prefix + v.replace(/\D/g, ''));
+      const otherMeter = prefix => /(?:海拔|累计爬升|爬升|步幅)\s*[:：]?\s*$/.test(prefix);
+      const meters = [...t.matchAll(/(距离\s*[:：]?\s*)?(\d+(?:\.\d+)?)\s*(?:米|m\b)(?!\s*\/)(?=(\s*距离)?)/gi)]
+        .filter(m => +m[2] >= 1000 && (m[1] || !otherMeter(t.slice(0, m.index))));
+      t = originalText;
+      const validDistance = m => {
+        const prefix = t.slice(0, m.index + m[0].indexOf(m[1]));
+        if (otherMeter(prefix) && /^\d+(?:\.\d+)?\s*(?:米|m\b)/i.test(m[0])) return false;
+        return !/[\d,，]$/.test(prefix) && !(/\d[ \u00a0\u202f\u3000]$/.test(prefix) && /^\d{3}(?:\.|$)/.test(m[1]));
+      };
       const labeled = [];
       const pushL = v => { if (v >= 3) labeled.push(v); };
       const dRx1 = /(\d+(?:\.\d+)?)\s*(?:公里|千米|km)?[^0-9]{0,6}距离/gi;
       const dRx2 = /距离[^0-9]{0,6}(\d+(?:\.\d+)?)(?!\s*[:：])/gi;
       let dm2;
-      while ((dm2 = dRx1.exec(t)) !== null) pushL(parseFloat(dm2[1]));
-      while ((dm2 = dRx2.exec(t)) !== null) pushL(parseFloat(dm2[1]));
+      while ((dm2 = dRx1.exec(t)) !== null) if (validDistance(dm2)) pushL(parseFloat(dm2[1]));
+      while ((dm2 = dRx2.exec(t)) !== null) if (validDistance(dm2)) pushL(parseFloat(dm2[1]));
       const linesArr = t.split('\n');
       const cleanLine = l => /^[\d\s.,:kKmM公里千米'"\/()°-]{1,24}$/.test(l.trim());
       const kmAll = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(?:公里|千米|km|k\b)(?!\s*\/(?:km|h))/gi)]
+        .filter(validDistance)
         .map(m => ({ v: parseFloat(m[1]), line: linesArr.find(l => l.includes(m[0])) || '' }))
         .filter(x => x.v >= 3 && cleanLine(x.line))
         .map(x => x.v);
@@ -4943,10 +4965,13 @@
       if (!r.distance) {
         // 混合文字仅取明确带距离单位的值，排除速度和配速单位。
         const inlineKm = [...t.matchAll(/(\d+(?:\.\d+)?)\s*(?:公里|千米|km)(?!\s*\/(?:km|h))/gi)]
+          .filter(validDistance)
           .map(m => parseFloat(m[1])).filter(v => v >= 3 && v < 100);
         if (inlineKm.length) r.distance = Math.max(...inlineKm);
       }
 
+      const meter = meters.find(m => m[1]) || meters.find(m => m[3]) || (!r.distance && meters[0]);
+      if (meter) r.distance = Math.round(+meter[2] / 10) / 100;
       // 时长：标签优先（两段式排除配速写法）；裸 h:mm:ss 取最后一个（总计 > 累计分段）
       let durL = grabLabeled(t, ['运动时间', '移动时间', '用时', '耗时', '时长'], '\\d{1,2}:\\d{2}:\\d{2}');
       if (!durL) {
@@ -4954,14 +4979,18 @@
           || t.match(/(?:运动时间|移动时间|用时|耗时|时长)[^0-9]{0,12}(\d{1,2}:\d{2})(?!["′°\d])/);
         if (d2) durL = d2[1];
       }
-      if (durL) r.duration = hmToMin(durL);
+      const setDuration = s => {
+        const sec = hmToSec(s);
+        if (sec != null) { r.durationSec = sec; r.duration = sec / 60; }
+      };
+      if (durL) setDuration(durL);
       if (!r.duration) {
         const hms = [...t.matchAll(/\b(\d{1,2}):(\d{2}):(\d{2})\b/g)];
-        if (hms.length) r.duration = hmToMin(hms[hms.length - 1][0]);
+        if (hms.length) setDuration(hms[hms.length - 1][0]);
       }
       if (!r.duration) {
         const bare = t.match(/\b(\d{2,3}):(\d{2})\b(?!\s*(?:\/|每)\s*(?:km|公里))/i);
-        if (bare) r.duration = hmToMin(bare[0]);
+        if (bare) setDuration(bare[0]);
       }
       if (!r.duration) {
         const mm = t.match(/(\d{1,3})\s*(?:分钟|min\b)/i);
@@ -5035,6 +5064,7 @@
 
       // 时长反推
       if (!r.duration && r.pace && r.distance) r.duration = Math.round(r.pace * r.distance);
+      if (r.durationSec != null) r.duration = Math.round(r.durationSec / 60);
 
       // ---- 分析扩展（进备注，服务周报） ----
       const cad = t.match(/步频[\s\S]{0,20}?平均[^0-9]{0,4}(\d{2,3})/) || t.match(/(\d{2,3})\s*spm/i);
@@ -5225,6 +5255,7 @@
       const el = document.getElementById(field);
       if (kind === 'num') {
         const v = prompt('修改为：', el.value);
+        if (field === 'trainingDuration' && v?.trim() && num(v) !== num(el.value)) delete el.dataset.durationSec;
         if (v !== null && v.trim() !== '') { el.value = parseFloat(v) || ''; renderAutoSummary(); }
       } else {
         const opts = [...el.options].map(o => o.value).filter(x => x);
@@ -5270,6 +5301,8 @@
       if (a.bodyBattery != null || b.bodyBattery != null) m.bodyBattery = a.bodyBattery ?? b.bodyBattery;
       ['date', 'distance', 'duration', 'pace', 'paceStr', 'fastest', 'hr', 'hrMax', 'type', 'weather', 'progress']
         .forEach(k => { m[k] = (a[k] != null && a[k] !== '') ? a[k] : b[k]; });
+      const timed = a.duration != null ? a : b;
+      if (timed.durationSec != null) m.durationSec = timed.durationSec;
       const seen = new Set();
       [...a.extras, ...b.extras].forEach(x => {
         const key = x.replace(/\d.*/, '');
@@ -5295,7 +5328,12 @@
       if (main.date) { setRecordDate(main.date); filled.push('日期'); }
       if (main.type) { document.getElementById('trainingType').value = main.type; filled.push('类型'); }
       if (main.distance) { document.getElementById('trainingDistance').value = main.distance; filled.push('距离'); }
-      if (main.duration) { document.getElementById('trainingDuration').value = main.duration; filled.push('时长'); }
+      if (main.duration || main.durationSec) {
+        const el = document.getElementById('trainingDuration');
+        el.value = main.duration;
+        el.dataset.durationSec = main.durationSec || '';
+        filled.push('时长');
+      }
       if (main.hr) { document.getElementById('trainingHr').value = main.hr; filled.push('心率'); }
       if (main.weather) { document.getElementById('trainingWeather').value = main.weather; filled.push('天气'); }
       // 第二课（力量/交叉）自动填入结构化力量区块
@@ -5832,6 +5870,7 @@
       // 新增一条记录：不再回填旧记录（编辑请点列表里的「编辑」）
       const set = (id, v) => { document.getElementById(id).value = v; };
       if (!editingRecordId) {
+        delete document.getElementById('trainingDuration').dataset.durationSec;
         ['trainingType', 'trainingDistance', 'trainingDuration', 'trainingHr', 'trainingExtra', 'trainingWeather', 'trainingNotes',
          'strengthDuration', 'strengthHr', 'warmupKm', 'extraRunKm'].forEach(id => set(id, ''));
         setDraftRpe(null);
@@ -6365,7 +6404,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.36.4', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.36.5', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -6681,13 +6720,15 @@
     }
     function intervalsToRecord(a) {
       const distKm = a.distance ? Math.round(a.distance / 10) / 100 : 0;
-      const durMin = Math.round((a.moving_time || a.elapsed_time || 0) / 60);
+      const durationSec = Math.round(a.elapsed_time || a.moving_time || 0);
+      const durMin = Math.round(durationSec / 60);
       const type = intervalsTypeOf(a);
       const r = {
         date: (a.start_date_local || getDateStr()).slice(0, 10),
         type,
         distance: distKm || undefined,
-        duration: durMin || undefined,
+        durationSec: durationSec || undefined,
+        duration: durationSec ? durMin : undefined,
         hr: a.average_heartrate ? Math.round(a.average_heartrate) : undefined,
         hrMax: a.max_heartrate ? Math.round(a.max_heartrate) : undefined,
         extras: []
@@ -6696,7 +6737,7 @@
       if (a.calories) r.extras.push(`${Math.round(a.calories)}kcal`);
       if (a.average_cadence) { let c = Math.round(a.average_cadence); if (type !== '交叉训练' && c < 120) c *= 2; r.extras.push(`步频${c}`); }
       if (distKm && durMin) {
-        const s = durMin / distKm * 60;
+        const s = durationSec / distKm;
         r.paceStr = `${Math.floor(s / 60)}'${String(Math.round(s % 60)).padStart(2, '0')}"`;
       }
       r.narrative = buildNarrative(r);
@@ -6744,6 +6785,7 @@
             id: generateId(), date: d, type: r.type,
             distance: isStr ? 0 : (r.distance || 0),
             duration: r.duration || 0,
+            durationSec: r.durationSec,
             pace: (!isStr && r.distance && r.duration) ? (r.duration / r.distance).toFixed(2) : 0,
             rpe: null, hr: r.hr || null, completion: '待核对',
             extra: isStr ? (a.name || '力量训练') : '',
@@ -7233,6 +7275,7 @@
     }
     // 保存后清掉页面表单里的识别草稿，避免再点表单保存造成重复
     function mClearDraftForm() {
+      delete document.getElementById('trainingDuration').dataset.durationSec;
       ['trainingType', 'trainingDistance', 'trainingDuration', 'trainingHr', 'trainingWeather', 'trainingNotes', 'trainingExtra',
        'strengthDuration', 'strengthHr', 'warmupKm', 'extraRunKm'].forEach(id => mSetVal(id, ''));
       setDraftRpe(null);
@@ -7365,6 +7408,7 @@
       const arr = loadFromStorage('training');
       if (manualEditId) {
         const i = arr.findIndex(t => t.id === manualEditId);
+        if (i >= 0 && arr[i].duration !== rec.duration) delete arr[i].durationSec;
         if (i >= 0) arr[i] = Object.assign({}, arr[i], rec); else arr.push(rec);
       } else {
         arr.push(rec);
@@ -7515,6 +7559,7 @@
           type: r.type,
           distance: isStr ? 0 : (r.distance || 0),
           duration: r.duration || 0,
+          durationSec: r.durationSec,
           pace: (!isStr && r.distance && r.duration) ? (r.duration / r.distance).toFixed(2) : 0,
           rpe: null, hr: r.hr || null,
           completion: '待核对',
@@ -7687,6 +7732,7 @@
           existing.push({
             id: generateId(), date: r.date, type: r.type,
             distance: isStr ? 0 : (r.distance || 0), duration: r.duration || 0,
+            durationSec: r.durationSec,
             pace: (!isStr && r.distance && r.duration) ? (r.duration / r.distance).toFixed(2) : 0,
             rpe: null, hr: r.hr || null, completion: '',
             extra: isStr ? (name || '力量训练') : '',
@@ -8112,7 +8158,11 @@
     }
 
     function weeklyActualLines(x) {
-      const recs = x.recs || [];
+      const recs = (x.recs || []).map(t => {
+        const duration = num(t.durationSec) / 60;
+        if (duration <= 0) return t;
+        return t.type === '力量训练' ? { ...t, duration, strengthDuration: duration } : { ...t, duration };
+      });
       const runs = recs.filter(isRunRecord).slice().sort((a, b) => runKmOf(b) - runKmOf(a));
       const others = recs.filter(t => !isRunRecord(t) && !((num(t.strengthDuration) > 0) || t.type === '力量训练'));
       const fmtHMS = min => {
@@ -8134,7 +8184,8 @@
         if (num(t.duration)) head.push(fmtHMS(num(t.duration)));
         lines.push(head.join('｜'));
         const sub = [];
-        if (dist && num(t.duration)) sub.push('均配 ' + secToPace(num(t.duration) / dist * 60) + '/km');
+        const sec = num(t.durationSec);
+        if (dist && num(t.duration)) sub.push('均配 ' + secToPace(sec > 0 ? sec / dist : num(t.duration) / dist * 60) + '/km');
         const hb = [];
         if (num(t.hr)) hb.push('均 ' + num(t.hr));
         if (num(t.hrMax)) hb.push('峰 ' + num(t.hrMax));
@@ -8182,13 +8233,17 @@
 
     function digestTrainingsBrief(list, withDetail) {
       return (list || []).map(t => {
+        const sec = num(t.durationSec);
         if (!isRunRecord(t)) {
+          if (sec > 0) return (t.type || '训练') + ' ' + formatRaceTime(sec, sec < 3600);
           const dur = Math.round(t.type === '力量训练' ? (num(t.strengthDuration) || num(t.duration)) : (num(t.duration) || num(t.strengthDuration)));
           return `${t.type || '训练'} ${dur}min`;
         }
         const dur = Math.round(num(t.duration));
         const parts = [`${t.type || '训练'} ${runKmOf(t).toFixed(1)}km`, `${dur}min`];
-        if (withDetail && num(t.distance) > 0 && num(t.duration) > 0) parts.push(secToPace(num(t.duration) / num(t.distance) * 60));
+        const dist = num(t.distance);
+        if (sec > 0) parts[1] = formatRaceTime(sec, sec < 3600);
+        if (withDetail && dist > 0 && (sec > 0 || num(t.duration) > 0)) parts.push(secToPace(sec > 0 ? sec / dist : num(t.duration) / dist * 60));
         if (withDetail && num(t.hr)) parts.push('HR' + num(t.hr));
         let out = parts.join(' ');
         if (withDetail && num(t.strengthDuration) > 0) out += `（含力量 ${Math.round(num(t.strengthDuration))}min）`;
@@ -8541,9 +8596,11 @@
       const stale = ovIsStale(x, field, ov);
       const mark = ov === undefined ? '' : (stale ? '⟳数据已更新' : '✎已手改');
       const text = rawText || '';
+      const body = document.createElement('span');
+      body.textContent = text;
       return `<div class="wk-block" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}" data-date="${esc(x.dateRaw)}" data-field="${esc(field)}" onclick="startEditWeekCell(this.dataset.date,this.dataset.field)">
         <div class="wk-block-label">${esc(label)}${mark ? ' <span class="wk-mark">' + esc(mark) + '</span>' : ''}</div>
-        <div class="wk-block-body">${text ? esc(text).replace(/\n/g, '<br>') : '<span style="color:var(--text-secondary)">点击填写…</span>'}</div>
+        <div class="wk-block-body">${text ? body.innerHTML.replace(/\n/g, '<br>') : '<span style="color:var(--text-secondary)">点击填写…</span>'}</div>
       </div>`;
     }
 
