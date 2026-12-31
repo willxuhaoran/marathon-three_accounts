@@ -1587,7 +1587,7 @@
         </div>
         <span class="logo-text">三本账</span>
         <span style="font-size:11px;color:var(--text-secondary);margin-left:10px;font-weight:500">后半程不撞墙</span>
-        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.36.6</span>
+        <span style="font-size:10px;color:var(--surface-lighter);margin-left:6px">v1.37.0</span>
       </div>
       <span class="header-date" id="currentDate"></span>
     </header>
@@ -3035,7 +3035,7 @@
       if (!r || typeof r !== 'object') return r;
       const numFields = {
         training: ['distance', 'duration', 'durationSec', 'hr', 'rpe', 'strengthDuration', 'strengthHr', 'warmupKm', 'warmupMin', 'extraRunKm'],
-        recovery: ['fatigue', 'sleepQuality', 'sleepHours', 'restingHR', 'hrv', 'bodyBattery'],
+        recovery: ['fatigue', 'sleepQuality', 'sleepHours', 'restingHR', 'hrv', 'garminHrv7d', 'bodyBattery'],
         body: ['weight', 'morningWeight', 'eveningWeight'],
         injury: ['severity'],
         diet: ['water', 'dietQuality']
@@ -3467,7 +3467,7 @@
       return { ...primary, text: t };
     }
 
-    const WELLNESS_KEYS = ['sleepHours', 'restingHR', 'hrv'];
+    const WELLNESS_KEYS = ['sleepHours', 'restingHR', 'hrv', 'garminHrv7d', 'garminHrvStatus'];
 
     function migrateWellnessFields(row) {
       // 空数组表示同步标记已全部清除，不能再次按旧记录迁移。
@@ -4237,8 +4237,47 @@
       return result;
     }
 
-    function wellnessTrend(count = 12) {
-      const rows = loadFromStorage('recovery'), out = [];
+    function hrvStatusFor(date, rows = loadFromStorage('recovery')) {
+      const start = digestAddDays(date, -59), recent = digestAddDays(date, -6);
+      const seen = new Set();
+      let sum = 0, days = 0, baseSum = 0, baseDays = 0;
+      for (const r of rows) {
+        if (!(r?.hrv > 0) || r.date < start || r.date > date || seen.has(r.date) || !validWellnessDate(r.date)) continue;
+        seen.add(r.date);
+        if (r.date >= recent) {
+          sum += +r.hrv;
+          days++;
+        } else {
+          baseSum += +r.hrv;
+          baseDays++;
+        }
+      }
+      const avg7 = days ? Math.round(sum / days) : null;
+      const base = baseDays >= 14 ? Math.round(baseSum / baseDays) : null;
+      let status = '';
+      if (days >= 4 && base > 0) {
+        // 用整数比较，避免 50 × 1.1 的浮点误差漏掉 55。
+        status = avg7 * 10 >= base * 11 ? '偏高' : avg7 * 10 <= base * 9 ? '偏低' : '平衡';
+      }
+      return { avg7, base, status, days };
+    }
+
+    const garminHrvLabels = new Map([
+      ['BALANCED', '平衡'], ['UNBALANCED', '不平衡'], ['LOW', '低'], ['HIGH', '高']
+    ]);
+
+    function hrvText(r, rows, fallback = num(r.hrv), level = '') {
+      const { avg7, status, days } = hrvStatusFor(r.date, rows);
+      const suffix = days >= 4 ? `（7天 ${avg7}${status ? ' · ' + status : ''}）` : '';
+      if (level) return suffix ? `HRV${level}${suffix}` : `HRV ${level}`;
+      let text = suffix ? `HRV ${num(r.hrv)}${suffix}` : `HRV ${fallback}`;
+      const native = typeof r.garminHrvStatus === 'string' ? r.garminHrvStatus.trim() : '';
+      if (native) text += ' · 佳明：' + (garminHrvLabels.get(native) || native);
+      return text;
+    }
+
+    function wellnessTrend(count = 12, rows = loadFromStorage('recovery')) {
+      const out = [];
       for (let k = count - 1; k >= 0; k--) {
         const dates = getWeekDates(-k);
         out.push({ weekStart: dates[0], label: dates[0].slice(5).replace('-', '/'), ...wellnessWeek(dates, rows) });
@@ -4455,14 +4494,22 @@
       }
       document.getElementById('paceHrSummary').textContent = paceSummary;
 
-      const wellness = wellnessTrend(12);
+      const recoveryRows = loadFromStorage('recovery');
+      const wellness = wellnessTrend(12, recoveryRows);
       const last = wellness.filter(w => w.days).pop();
       let summary = '近 12 周没有身体指标记录（连接手表后自动同步）';
       if (last) {
         const prefix = last === wellness[wellness.length - 1] ? '本周' : `最近有记录的一周（${last.label}）`;
         const parts = [];
         if (last.restingHR != null) parts.push(`静息 ${last.restingHR}`);
-        if (last.hrv != null) parts.push(`HRV ${last.hrv}`);
+        if (last.hrv != null) {
+          // 有 7 天均值时对照该周最近一次实测，数据不足时保留原周均值。
+          const today = getDateStr(), end = digestAddDays(last.weekStart, 6);
+          const latestHrv = recoveryRows.reduce((best, r) =>
+            r?.hrv > 0 && r.date >= last.weekStart && r.date <= end && r.date <= today
+              && (!best || r.date > best.date) ? r : best, null);
+          parts.push(latestHrv ? hrvText(latestHrv, recoveryRows, last.hrv) : `HRV ${last.hrv}`);
+        }
         if (last.sleepHours != null) parts.push(`睡眠 ${last.sleepHours.toFixed(1)}h`);
         summary = `${prefix} ${parts.join(' · ')}（${last.days} 天）`;
       }
@@ -6404,7 +6451,7 @@
         'marathon_checkins', 'marathon_weekly_settings', STORAGE_KEYS.syncStatus];
       const data = {};
       keys.forEach(k => { const v = localStorage.getItem(k); if (v) { try { data[k] = JSON.parse(v); } catch (e) { data[k] = v; } } });
-      const json = JSON.stringify({ app: '三本账', version: 'v1.36.6', exportedAt: new Date().toISOString(), data }, null, 1);
+      const json = JSON.stringify({ app: '三本账', version: 'v1.37.0', exportedAt: new Date().toISOString(), data }, null, 1);
       const done = () => showToast('备份已复制，粘贴到备忘录/微信收藏保存', 'success');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(json).then(done).catch(() => { prompt('长按复制以下内容：', json); });
@@ -7480,6 +7527,8 @@
         }
         const values = {
           sleepHours: d.sleepSecs > 0 ? Math.round(d.sleepSecs / 3600 * 10) / 10 : null,
+          garminHrv7d: num(d.GarminHrv7d) || null,
+          garminHrvStatus: typeof d.GarminHrvStatus === 'string' ? d.GarminHrvStatus.trim() || null : null,
           restingHR: num(d.restingHR) || null, hrv: num(d.hrv) || null
         };
         const row = rows.find(r => r?.date === date);
@@ -8287,15 +8336,15 @@
 
       const yesterday = digestAddDays(dateStr, -1);
       const since = digestAddDays(dateStr, -3);
-      const recent = loadFromStorage('recovery').filter(r => r && r.date >= since && r.date <= dateStr);
+      const recoveryRows = loadFromStorage('recovery');
+      const recent = recoveryRows.filter(r => r && r.date >= since && r.date <= dateStr);
       const recovery = recent.find(r => r.date === dateStr);
       if (recovery) {
         const { sleepHours, restingHR, hrvLevel, hrv } = recovery;
         const bits = [];
         if (num(sleepHours) > 0) bits.push(`睡眠 ${num(sleepHours)}h`);
         if (num(restingHR) > 0) bits.push(`静息心率 ${num(restingHR)}`);
-        if (hrvLevel) bits.push(`HRV ${hrvLevel}`);
-        else if (num(hrv) > 0) bits.push(`HRV ${num(hrv)}`);
+        if (hrvLevel || num(hrv) > 0) bits.push(hrvText(recovery, recoveryRows, num(hrv), hrvLevel));
         if (recovery.bodyBattery != null) bits.push(`身体电量 ${recovery.bodyBattery}`);
         if (bits.length) lines.push('昨夜：' + bits.join('，'));
       }
@@ -8605,7 +8654,8 @@
 
     function bodyConditionText(date) {
       try {
-        const r = loadFromStorage('recovery').find(x => x.date === date) || {};
+        const recoveryRows = loadFromStorage('recovery');
+        const r = recoveryRows.find(x => x?.date === date) || {};
         const injuries = loadFromStorage('injury').filter(x => x.date === date && typeof x.bodyPart === 'string' && x.bodyPart.trim())
           .sort((a, b) => String(a.id).localeCompare(String(b.id)))
           .map(x => {
@@ -8617,7 +8667,7 @@
         const fatigue = num(r.fatigue);
         if (fatigue > 0) parts.push('疲劳 ' + fatigue + '/5');
         if (r.restingHR != null) parts.push('静息 ' + num(r.restingHR));
-        if (r.hrv != null) parts.push('HRV ' + num(r.hrv));
+        if (r.hrv != null) parts.push(hrvText(r, recoveryRows));
         if (r.sleepHours != null) parts.push('睡眠 ' + fmtN(num(r.sleepHours)) + 'h');
         if (r.bodyBattery != null) parts.push('电量 ' + num(r.bodyBattery));
         return parts.join(' · ');
